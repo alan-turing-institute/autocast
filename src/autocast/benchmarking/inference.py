@@ -5,12 +5,13 @@ from __future__ import annotations
 import contextlib
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from time import perf_counter
 
 import lightning as L
 import torch
 
-from autocast.types.batch import Batch
+from autocast.types.batch import AbstractBatch
 
 try:
     from torch.utils.flop_counter import FlopCounterMode
@@ -26,9 +27,15 @@ def _slice_optional_first(value: torch.Tensor | None) -> torch.Tensor | None:
     return value[:1]
 
 
-def make_synthetic_batch(example_batch: Batch, batch_size: int) -> Batch:
-    """Create a synthetic batch with matching tensor shapes for benchmarking."""
-    single = Batch(
+def make_synthetic_batch(
+    example_batch: AbstractBatch, batch_size: int
+) -> AbstractBatch:
+    """Create a synthetic batch with matching tensor shapes for benchmarking.
+
+    The batch keeps the type of the example and, on the sphere, its grid.
+    """
+    single = replace(
+        example_batch,
         input_fields=example_batch.input_fields[:1],
         output_fields=example_batch.output_fields[:1],
         constant_scalars=_slice_optional_first(example_batch.constant_scalars),
@@ -38,7 +45,7 @@ def make_synthetic_batch(example_batch: Batch, batch_size: int) -> Batch:
     return single.repeat(batch_size) if batch_size > 1 else single
 
 
-def _predict_once(model: torch.nn.Module, batch: Batch) -> None:
+def _predict_once(model: torch.nn.Module, batch: AbstractBatch) -> None:
     with torch.no_grad():
         if isinstance(model, L.LightningModule):
             try:
@@ -51,7 +58,7 @@ def _predict_once(model: torch.nn.Module, batch: Batch) -> None:
 
 def measure_flops(
     model: torch.nn.Module,
-    example_batch: Batch,
+    example_batch: AbstractBatch,
 ) -> dict[str, float]:
     """Measure FLOPs for one forward pass and report GFLOPs/sample."""
     if FlopCounterMode is None:
@@ -93,7 +100,7 @@ def _time_calls(
 
 def benchmark_model(
     model: torch.nn.Module,
-    example_batch: Batch,
+    example_batch: AbstractBatch,
     *,
     n_warmup: int,
     n_benchmark: int,
@@ -155,7 +162,7 @@ def _tqdm_disabled():
 
 def _rollout_once(
     model: torch.nn.Module,
-    batch: Batch,
+    batch: AbstractBatch,
     stride: int,
     max_rollout_steps: int,
     free_running_only: bool,
@@ -172,7 +179,7 @@ def _rollout_once(
 
 def benchmark_rollout(
     model: torch.nn.Module,
-    example_batch: Batch,
+    example_batch: AbstractBatch,
     *,
     stride: int,
     max_rollout_steps: int,
