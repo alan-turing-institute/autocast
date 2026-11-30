@@ -123,6 +123,20 @@ class SphericalHarmonicDecomposition(FieldDecomposition):
         }
 
 
+def parseval_order_weights(
+    n_orders: int, dtype: torch.dtype, device: torch.device
+) -> Tensor:
+    """Weights of the orders of the real SHT for sums over the sphere, shape (M, 1).
+
+    An order ``m > 0`` of a real field stands for ``m`` and ``-m``, so it counts
+    twice, and every weight is divided by ``4 pi``: with them, the sum of the squared
+    coefficients is the mean of the squared field over the sphere (Parseval).
+    """
+    weights = torch.full((n_orders, 1), 2 / (4 * math.pi), dtype=dtype, device=device)
+    weights[0] = 1 / (4 * math.pi)
+    return weights
+
+
 class ParsevalWeightedLoss(nn.Module):
     """Sum a per-coefficient score over the spherical harmonic coefficients.
 
@@ -145,11 +159,46 @@ class ParsevalWeightedLoss(nn.Module):
 
     def forward(self, preds: Tensor, targets: Tensor) -> Tensor:
         score = self.loss(preds, targets)
-        order_weights = torch.full(
-            (score.shape[3], 1),
-            2 / (4 * math.pi),
-            dtype=score.dtype,
-            device=score.device,
+        order_weights = parseval_order_weights(
+            score.shape[3], score.dtype, score.device
         )
-        order_weights[0] = 1 / (4 * math.pi)
         return torch.sum(score * order_weights, dim=(2, 3)).mean()
+
+
+class AdjustedMSELoss(nn.Module):
+    """Adjusted mean squared error of spherical harmonic coefficients.
+
+    The mean squared error over the sphere splits, degree by degree, into the powers
+    ``P`` of the two fields and their coherence (Subich et al. 2025, eq. 4). The
+    adjusted MSE replaces the geometric mean of the powers by their maximum in the
+    coherence term (eq. 6), so that a forecast keeps the power of the scales whose
+    position it misses instead of smoothing them:
+
+        (sqrt(P_pred) - sqrt(P_target))^2 + 2 max(P_pred, P_target) (1 - coherence).
+
+    The powers and the cross power sum over the orders with the Parseval weights of
+    ``parseval_order_weights``, the powers are clamped at the smallest positive
+    number before their square roots, so that the coherence of a degree without
+    power is zero, and the loss sums over the degrees and averages over the batch,
+    the time steps and the channels, as NVIDIA/makani ``SpectralAMSELoss``
+    (``makani/losses/amse_loss.py``, d239c91). The inputs are deterministic
+    coefficients ``(B, T, L, M, C)`` of ``SphericalHarmonicDecomposition``.
+    """
+
+    def forward(self, preds: Tensor, targets: Tensor) -> Tensor:
+        order_weights = parseval_order_weights(
+            preds.shape[3], preds.real.dtype, preds.device
+        )
+        pred_power = torch.sum(order_weights * preds.abs().square(), dim=3)
+        target_power = torch.sum(order_weights * targets.abs().square(), dim=3)
+        cross_power = torch.sum(
+            order_weights * torch.real(preds * targets.conj()), dim=3
+        )
+        tiny = torch.finfo(pred_power.dtype).tiny
+        pred_norm = torch.sqrt(torch.clamp(pred_power, min=tiny))
+        target_norm = torch.sqrt(torch.clamp(target_power, min=tiny))
+        coherence = cross_power / (pred_norm * target_norm)
+        loss = (pred_norm - target_norm) ** 2 + 2 * torch.maximum(
+            pred_power, target_power
+        ) * (1 - coherence)
+        return torch.sum(loss, dim=2).mean()

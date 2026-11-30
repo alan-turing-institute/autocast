@@ -1,0 +1,16 @@
+# Adjusted mean squared error on the sphere (Subich et al. 2025, eq. 6): per degree of
+# the spherical harmonic transform, the error of the amplitudes and a coherence term
+# that does not favour smooth forecasts. Deterministic. Needs the spherical extra.
+defaults:
+  - _reset_epd_loss
+  - _self_
+
+_target_: autocast.losses.TransformedLoss
+requires_ambient_predictions: true
+decomposition:
+  _target_: autocast.losses.spherical.SphericalHarmonicDecomposition
+  grid_type: auto
+  grid_shape: auto
+  lmax: null
+score:
+  _target_: autocast.losses.spherical.AdjustedMSELoss

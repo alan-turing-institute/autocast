@@ -1,0 +1,12 @@
+# Mean squared error averaged over the sphere with the quadrature of the grid, the
+# deterministic reference of the adjusted MSE. Needs the spherical extra.
+defaults:
+  - _reset_epd_loss
+  - _self_
+
+_target_: autocast.losses.spherical.QuadratureWeightedLoss
+grid_type: auto
+grid_shape: auto
+loss:
+  _target_: torch.nn.MSELoss
+  reduction: none
