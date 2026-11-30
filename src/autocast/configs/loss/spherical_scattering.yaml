@@ -1,0 +1,12 @@
+# Placeholder (aiphys #251): scattering covariances of s2scat (Mousset et al. 2024,
+# eqs. 12-15) of each member against the truth. Instantiating it raises
+# NotImplementedError.
+defaults:
+  - _reset_epd_loss
+  - _self_
+
+_target_: autocast.losses.spherical.ScatteringCovarianceLoss
+grid_type: auto
+grid_shape: auto
+n_directions: null
+j_min: null

@@ -202,3 +202,124 @@ class AdjustedMSELoss(nn.Module):
             pred_power, target_power
         ) * (1 - coherence)
         return torch.sum(loss, dim=2).mean()
+
+
+class MultiScaleCRPSLoss(nn.Module):
+    """CRPS summed over scale bands of the field on the sphere (placeholder).
+
+    Planned: the multi-scale CRPS of Lang et al. (2025, arXiv 2506.10868, eq. 2),
+    the sum over bands ``i`` of ``zeta_i`` times the CRPS of band ``i``, with bands
+    from ordered smoothing operators, here diffusions applied through the
+    spherical harmonic transform. The operational AIFS ensemble trains with it
+    (Lang et al. 2026, arXiv 2607.19161). Backend: PyTorch, torch-harmonics.
+
+    Args:
+        grid_type: torch-harmonics name of the grid.
+        grid_shape: Shape of the grid, ``(nlat, nlon)``.
+        smoothing_scales: Scale of each smoothing operator.
+        band_weights: Weight ``zeta_i`` of each band.
+        alpha: Fairness of the CRPS.
+    """
+
+    def __init__(
+        self,
+        grid_type: str,
+        grid_shape: Sequence[int],
+        smoothing_scales: Sequence[float],
+        band_weights: Sequence[float],
+        alpha: float,
+    ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+    def forward(self, preds: Tensor, targets: Tensor) -> Tensor:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+
+class SphericalDTCWTDecomposition(FieldDecomposition):
+    """Dual-tree complex wavelet bands of a field on the sphere (placeholder).
+
+    Planned: the decomposition of the wavelet loss of Chappell et al. (2026, arXiv
+    2610.37325, eqs. 1-5), which compares the power and the coherence of the
+    fields in each band and direction of a dual-tree complex wavelet transform,
+    built for the sphere instead of a latitude-longitude plane. Backend: to be
+    decided.
+
+    Args:
+        grid_type: torch-harmonics name of the grid.
+        grid_shape: Shape of the grid, ``(nlat, nlon)``.
+        n_levels: Number of wavelet levels.
+    """
+
+    def __init__(
+        self, grid_type: str, grid_shape: Sequence[int], n_levels: int
+    ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+    def forward(self, tensor: FieldTensor, *, n_spatial_dims: int) -> FieldComponents:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+
+class DirectionalWaveletDecomposition(FieldDecomposition):
+    """Directional scale-discretised wavelets of s2wav on the sphere (placeholder).
+
+    Planned: the directional wavelet transform of s2wav (Price et al. 2024, arXiv
+    2402.01282), one component per scale and direction, to score the power and
+    the coherence of each band on the sphere. Backend: JAX, s2wav, which also has
+    a PyTorch precomputed transform.
+
+    Args:
+        grid_type: torch-harmonics name of the grid.
+        grid_shape: Shape of the grid, ``(nlat, nlon)``.
+        n_directions: Number of wavelet directions.
+        lam: Ratio of the degrees of adjacent wavelet scales.
+        j_min: First wavelet scale.
+    """
+
+    def __init__(
+        self,
+        grid_type: str,
+        grid_shape: Sequence[int],
+        n_directions: int,
+        lam: float,
+        j_min: int,
+    ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+    def forward(self, tensor: FieldTensor, *, n_spatial_dims: int) -> FieldComponents:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+
+class ScatteringCovarianceLoss(nn.Module):
+    """Scattering covariances of each member against the truth (placeholder).
+
+    Planned: the scattering covariances ``S_1`` to ``S_4`` of s2scat (Mousset et al.
+    2024, arXiv 2407.07007, eqs. 12-15), built from the s2wav wavelets, which
+    describe the structure of vortices and filaments independently of their
+    positions. Backend: JAX, s2scat.
+
+    Args:
+        grid_type: torch-harmonics name of the grid.
+        grid_shape: Shape of the grid, ``(nlat, nlon)``.
+        n_directions: Number of wavelet directions.
+        j_min: First wavelet scale.
+    """
+
+    def __init__(
+        self,
+        grid_type: str,
+        grid_shape: Sequence[int],
+        n_directions: int,
+        j_min: int,
+    ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+    def forward(self, preds: Tensor, targets: Tensor) -> Tensor:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)

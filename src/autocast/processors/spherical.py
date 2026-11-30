@@ -255,3 +255,162 @@ class LSNOProcessor(SphericalProcessor):
             upsample_sht=upsample_sht,
             bias=bias,
         )
+
+
+class SphericalUNetProcessor(SphericalProcessor):
+    """Spherical U-Net of torch-harmonics, with DISCO convolutions (placeholder).
+
+    Planned: ``torch_harmonics.examples.models.SphericalUNet``, a U-Net whose stages
+    run DISCO convolutions on a hierarchy of coarser grids, the spherical U-Net
+    baseline of Liu-Schiaffini et al. (2024, Tab. 4). Backend: PyTorch.
+
+    Args:
+        in_channels: Input channels per time step.
+        out_channels: Output channels per time step.
+        n_steps_input: Number of input time steps.
+        n_steps_output: Number of output time steps.
+        grid_type: torch-harmonics name of the grid of the data.
+        grid_shape: Shape of the grid of the data, ``(nlat, nlon)``.
+        embed_dims: Number of channels of each stage.
+        depths: Number of blocks of each stage.
+        loss_func: Loss of ``loss``.
+    """
+
+    def __init__(
+        self,
+        *,
+        in_channels: int,
+        out_channels: int,
+        n_steps_input: int,
+        n_steps_output: int,
+        grid_type: str,
+        grid_shape: Sequence[int],
+        embed_dims: Sequence[int],
+        depths: Sequence[int],
+        loss_func: nn.Module | None = None,
+    ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+
+class SphericalTransformerProcessor(SphericalProcessor):
+    """Transformer with attention on the sphere, from torch-harmonics (placeholder).
+
+    Planned: ``torch_harmonics.examples.models.SphericalTransformer``, with global
+    or neighbourhood attention weighted by the quadrature of the sphere, which is
+    approximately rotationally equivariant (Bonev et al. 2025b, arXiv 2505.11157).
+    Backend: PyTorch.
+
+    Args:
+        in_channels: Input channels per time step.
+        out_channels: Output channels per time step.
+        n_steps_input: Number of input time steps.
+        n_steps_output: Number of output time steps.
+        grid_type: torch-harmonics name of the grid of the data.
+        grid_shape: Shape of the grid of the data, ``(nlat, nlon)``.
+        scale_factor: Coarsening of the internal grid in latitude and longitude.
+        embed_dim: Number of channels inside the network.
+        num_layers: Number of attention blocks.
+        num_heads: Number of attention heads.
+        attention_mode: "global" or "neighborhood".
+        loss_func: Loss of ``loss``.
+    """
+
+    def __init__(
+        self,
+        *,
+        in_channels: int,
+        out_channels: int,
+        n_steps_input: int,
+        n_steps_output: int,
+        grid_type: str,
+        grid_shape: Sequence[int],
+        scale_factor: int,
+        embed_dim: int,
+        num_layers: int,
+        num_heads: int,
+        attention_mode: str,
+        loss_func: nn.Module | None = None,
+    ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+
+class SpinSFNOProcessor(SphericalProcessor):
+    """Spherical Fourier neural operator for spin fields (placeholder).
+
+    Planned: the spin SFNO of Mulder et al. (2026, arXiv 2611.04389), which maps
+    spin-weighted fields with one multiplier per degree and couples the spins on
+    the rotation group, so that its convolutions are equivariant to rotations. The
+    wind enters as one spin-1 field and the height as a spin-0 field. Backend: JAX,
+    s2fft and s2ai (WIP; s2ai is private).
+
+    Args:
+        in_channels: Input channels per time step.
+        out_channels: Output channels per time step.
+        n_steps_input: Number of input time steps.
+        n_steps_output: Number of output time steps.
+        grid_type: torch-harmonics name of the grid of the data.
+        grid_shape: Shape of the grid of the data, ``(nlat, nlon)``.
+        spins: Spin of each input field.
+        embed_dim: Number of channels inside the network.
+        num_layers: Number of spectral blocks.
+        loss_func: Loss of ``loss``.
+    """
+
+    def __init__(
+        self,
+        *,
+        in_channels: int,
+        out_channels: int,
+        n_steps_input: int,
+        n_steps_output: int,
+        grid_type: str,
+        grid_shape: Sequence[int],
+        spins: Sequence[int],
+        embed_dim: int,
+        num_layers: int,
+        loss_func: nn.Module | None = None,
+    ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+
+class SpinDISCOProcessor(SphericalProcessor):
+    """Local spherical neural operator with DISCO convolutions of spin fields.
+
+    Placeholder. Planned: DISCO convolutions (Ocampo et al. 2023) of spin-weighted
+    fields, in the layout of FourCastNet 3, with the wind as one spin-1 field.
+    Backend: JAX, s2fft and s2ai (WIP).
+
+    Args:
+        in_channels: Input channels per time step.
+        out_channels: Output channels per time step.
+        n_steps_input: Number of input time steps.
+        n_steps_output: Number of output time steps.
+        grid_type: torch-harmonics name of the grid of the data.
+        grid_shape: Shape of the grid of the data, ``(nlat, nlon)``.
+        spins: Spin of each input field.
+        embed_dim: Number of channels inside the network.
+        num_layers: Number of blocks.
+        kernel_shape: Shape of the DISCO filters.
+        loss_func: Loss of ``loss``.
+    """
+
+    def __init__(
+        self,
+        *,
+        in_channels: int,
+        out_channels: int,
+        n_steps_input: int,
+        n_steps_output: int,
+        grid_type: str,
+        grid_shape: Sequence[int],
+        spins: Sequence[int],
+        embed_dim: int,
+        num_layers: int,
+        kernel_shape: Sequence[int],
+        loss_func: nn.Module | None = None,
+    ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)

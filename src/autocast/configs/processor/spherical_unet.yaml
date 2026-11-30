@@ -1,0 +1,11 @@
+# Placeholder (aiphys #251): spherical U-Net of torch-harmonics with DISCO convolutions.
+# Instantiating it raises NotImplementedError; the sizes are set once it exists.
+_target_: autocast.processors.spherical.SphericalUNetProcessor
+in_channels: auto
+out_channels: auto
+n_steps_input: auto
+n_steps_output: auto
+grid_type: auto
+grid_shape: auto
+embed_dims: null
+depths: null

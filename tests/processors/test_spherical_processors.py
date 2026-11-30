@@ -10,7 +10,14 @@ from torch.utils.data import DataLoader
 torch_harmonics = pytest.importorskip("torch_harmonics")
 
 from autocast.models.processor import ProcessorModel  # noqa: E402
-from autocast.processors.spherical import LSNOProcessor, SFNOProcessor  # noqa: E402
+from autocast.processors.spherical import (  # noqa: E402
+    LSNOProcessor,
+    SFNOProcessor,
+    SphericalTransformerProcessor,
+    SphericalUNetProcessor,
+    SpinDISCOProcessor,
+    SpinSFNOProcessor,
+)
 from autocast.scripts.setup import setup_datamodule, setup_epd_model  # noqa: E402
 from autocast.types import EncodedSphericalBatch, GridType  # noqa: E402
 from autocast.utils import get_optimizer_config  # noqa: E402
@@ -161,3 +168,65 @@ def test_setup_builds_the_processor_from_its_config(tmp_path, name, REPO_ROOT):
     assert model.val_metrics is not None
     for metric in model.val_metrics.values():
         torch.testing.assert_close(metric.quadrature_weights, weights / weights.sum())
+
+
+def test_spherical_unet_is_a_placeholder():
+    with pytest.raises(NotImplementedError, match="aiphys #251"):
+        SphericalUNetProcessor(
+            in_channels=3,
+            out_channels=3,
+            n_steps_input=1,
+            n_steps_output=1,
+            grid_type="legendre-gauss",
+            grid_shape=(N_LAT, N_LON),
+            embed_dims=(8, 16),
+            depths=(1, 1),
+        )
+
+
+def test_spherical_transformer_is_a_placeholder():
+    with pytest.raises(NotImplementedError, match="aiphys #251"):
+        SphericalTransformerProcessor(
+            in_channels=3,
+            out_channels=3,
+            n_steps_input=1,
+            n_steps_output=1,
+            grid_type="legendre-gauss",
+            grid_shape=(N_LAT, N_LON),
+            scale_factor=2,
+            embed_dim=8,
+            num_layers=2,
+            num_heads=2,
+            attention_mode="neighborhood",
+        )
+
+
+def test_spin_sfno_is_a_placeholder():
+    with pytest.raises(NotImplementedError, match="aiphys #251"):
+        SpinSFNOProcessor(
+            in_channels=3,
+            out_channels=3,
+            n_steps_input=1,
+            n_steps_output=1,
+            grid_type="legendre-gauss",
+            grid_shape=(N_LAT, N_LON),
+            spins=(0, 1),
+            embed_dim=8,
+            num_layers=2,
+        )
+
+
+def test_spin_disco_is_a_placeholder():
+    with pytest.raises(NotImplementedError, match="aiphys #251"):
+        SpinDISCOProcessor(
+            in_channels=3,
+            out_channels=3,
+            n_steps_input=1,
+            n_steps_output=1,
+            grid_type="legendre-gauss",
+            grid_shape=(N_LAT, N_LON),
+            spins=(0, 1),
+            embed_dim=8,
+            num_layers=2,
+            kernel_shape=(3, 3),
+        )

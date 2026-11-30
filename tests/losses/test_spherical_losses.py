@@ -12,8 +12,12 @@ torch_harmonics = pytest.importorskip("torch_harmonics")
 from autocast.losses import CoefficientLpLoss, TransformedLoss  # noqa: E402
 from autocast.losses.spherical import (  # noqa: E402
     AdjustedMSELoss,
+    DirectionalWaveletDecomposition,
+    MultiScaleCRPSLoss,
     ParsevalWeightedLoss,
     QuadratureWeightedLoss,
+    ScatteringCovarianceLoss,
+    SphericalDTCWTDecomposition,
     SphericalHarmonicDecomposition,
 )
 from autocast.scripts.setup import set_grid_if_auto  # noqa: E402
@@ -147,3 +151,31 @@ def test_deterministic_presets_evaluate_and_amse_bounds_the_mse(REPO_ROOT):
     torch.testing.assert_close(values["spherical_quadrature_mse"], mse)
     # With max(P_pred, P_target) >= sqrt(P_pred P_target), AMSE >= MSE (eqs. 4, 6).
     assert values["spherical_amse"] >= mse
+
+
+def test_multiscale_crps_is_a_placeholder():
+    with pytest.raises(NotImplementedError, match="aiphys #251"):
+        MultiScaleCRPSLoss(
+            "legendre-gauss",
+            GRID_SHAPE,
+            smoothing_scales=(1e-2,),
+            band_weights=(1.0, 1.0),
+            alpha=0.95,
+        )
+
+
+def test_spherical_dtcwt_is_a_placeholder():
+    with pytest.raises(NotImplementedError, match="aiphys #251"):
+        SphericalDTCWTDecomposition("legendre-gauss", GRID_SHAPE, n_levels=3)
+
+
+def test_directional_wavelets_are_a_placeholder():
+    with pytest.raises(NotImplementedError, match="aiphys #251"):
+        DirectionalWaveletDecomposition(
+            "legendre-gauss", GRID_SHAPE, n_directions=3, lam=2.0, j_min=0
+        )
+
+
+def test_scattering_covariances_are_a_placeholder():
+    with pytest.raises(NotImplementedError, match="aiphys #251"):
+        ScatteringCovarianceLoss("legendre-gauss", GRID_SHAPE, n_directions=3, j_min=0)

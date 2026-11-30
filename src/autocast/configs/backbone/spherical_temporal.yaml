@@ -1,0 +1,12 @@
+# Placeholder (aiphys #251): spherical backbone conditioned on the diffusion or flow
+# time, for the flow-matching and diffusion processors. Instantiating it raises
+# NotImplementedError.
+_target_: autocast.nn.spherical.SphericalTemporalBackbone
+in_channels: auto
+out_channels: auto
+cond_channels: auto
+n_steps_input: auto
+n_steps_output: auto
+global_cond_channels: auto
+grid_type: auto
+grid_shape: auto

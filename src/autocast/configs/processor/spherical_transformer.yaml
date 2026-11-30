@@ -1,0 +1,15 @@
+# Placeholder (aiphys #251): transformer with global or neighbourhood attention on the
+# sphere, from torch-harmonics. Instantiating it raises NotImplementedError; the sizes
+# are set once it exists.
+_target_: autocast.processors.spherical.SphericalTransformerProcessor
+in_channels: auto
+out_channels: auto
+n_steps_input: auto
+n_steps_output: auto
+grid_type: auto
+grid_shape: auto
+scale_factor: null
+embed_dim: null
+num_layers: null
+num_heads: null
+attention_mode: null
