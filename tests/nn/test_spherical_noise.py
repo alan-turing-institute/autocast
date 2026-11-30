@@ -1,0 +1,83 @@
+"""Gaussian random fields on the sphere from a diffusion process, as in FCN3."""
+
+import math
+
+import pytest
+import torch
+from einops import rearrange
+
+torch_harmonics = pytest.importorskip("torch_harmonics")
+
+from autocast.nn.noise.noise_injector import ConcatenatedNoiseInjector  # noqa: E402
+from autocast.nn.noise.spherical import SphericalDiffusionSource  # noqa: E402
+
+N_LAT, N_LON = 16, 32
+GRID_SHAPE = (N_LAT, N_LON)
+
+
+def make_source(kT: list[float], lambd: float = 1.0) -> SphericalDiffusionSource:
+    return SphericalDiffusionSource(
+        grid_type="legendre-gauss", grid_shape=GRID_SHAPE, kT=kT, lambd=lambd
+    )
+
+
+def test_concatenated_injector_appends_the_noise_channels():
+    injector = ConcatenatedNoiseInjector(
+        n_channels=2, noise_source=make_source([1e-2, 1e-1])
+    )
+    x = torch.randn(3, 2, N_LAT * N_LON, 4)
+
+    noisy = injector(x)
+
+    assert noisy.shape == (3, 2, N_LAT * N_LON, 6)
+    assert torch.equal(noisy[..., :4], x)
+
+
+def test_pointwise_variance_is_sigma_squared_at_every_latitude():
+    torch.manual_seed(0)
+    source = make_source([1e-2])
+
+    samples = source.sample_like(torch.empty(2048, 1, N_LAT * N_LON, 1))
+
+    fields = rearrange(samples, "b t (lat lon) c -> (b t lon c) lat", lat=N_LAT)
+    variance = fields.var(dim=0)
+    torch.testing.assert_close(variance, torch.ones(N_LAT), rtol=0.1, atol=0)
+
+
+def test_power_per_degree_follows_the_diffusion_spectrum():
+    torch.manual_seed(1)
+    kT = 2e-2
+    source = make_source([kT])
+    samples = source.sample_like(torch.empty(1024, 1, N_LAT * N_LON, 1))
+    grid = torch_harmonics.as_grid("legendre-gauss", nlat=N_LAT, nlon=N_LON)
+    fields = rearrange(samples, "b t (lat lon) c -> b t c lat lon", lat=N_LAT)
+
+    coefficients = torch_harmonics.RealSHT(grid, norm="ortho")(fields)
+    power = coefficients.abs().square().mean(dim=(0, 1, 2))  # (L, M)
+    degrees = torch.arange(power.shape[0])
+    per_degree = torch.stack(
+        [power[degree, : degree + 1].mean() for degree in range(power.shape[0])]
+    )
+    ratio = per_degree / torch.exp(-kT * degrees * (degrees + 1))
+
+    torch.testing.assert_close(ratio, ratio.mean().expand_as(ratio), rtol=0.2, atol=0)
+
+
+def test_adjacent_frames_correlate_with_exp_minus_lambda():
+    torch.manual_seed(2)
+    source = make_source([1e-2], lambd=0.5)
+
+    samples = source.sample_like(torch.empty(2048, 2, N_LAT * N_LON, 1))
+
+    first, second = samples[:, 0].flatten(), samples[:, 1].flatten()
+    correlation = torch.corrcoef(torch.stack([first, second]))[0, 1]
+    torch.testing.assert_close(
+        correlation, torch.tensor(math.exp(-0.5)), rtol=0, atol=0.03
+    )
+
+
+def test_one_channel_per_kt():
+    source = make_source([1e-2, 1e-1])
+
+    with pytest.raises(ValueError, match="one channel per kT"):
+        source.sample_like(torch.empty(2, 1, N_LAT * N_LON, 3))
