@@ -1,0 +1,29 @@
+# Local spherical neural operator of torch-harmonics in the layout of FourCastNet 3:
+# DISCO encoder and decoder, local DISCO blocks, and a spectral block every
+# sfno_block_frequency blocks. Needs the spherical extra. The grid comes from the data.
+# The values below are those of NVIDIA/makani config/fourcastnet3.yaml (d239c91,
+# L24-45). FCN3 splits its embedding per variable group (45/56/36), so embed_dim is
+# set per run. filter_basis_type morlet is FCN3's basis, a deprecated alias in
+# torch-harmonics main.
+_target_: autocast.processors.spherical.LSNOProcessor
+in_channels: auto
+out_channels: auto
+n_steps_input: auto
+n_steps_output: auto
+grid_type: auto
+grid_shape: auto
+internal_grid_type: legendre-gauss
+scale_factor: 2
+embed_dim: ???
+num_layers: 10
+sfno_block_frequency: 5
+kernel_shape: [3, 3]
+filter_basis_type: morlet
+activation_function: gelu
+use_mlp: true
+mlp_ratio: 2.0
+normalization_layer: none
+hard_thresholding_fraction: 1.0
+residual_prediction: false
+pos_embed: none
+bias: false
