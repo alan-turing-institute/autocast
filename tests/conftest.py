@@ -1,6 +1,6 @@
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock
@@ -18,7 +18,7 @@ from autocast.data.datamodule import SpatioTemporalDataModule
 from autocast.data.dataset import SpatioTemporalDataset
 from autocast.processors.base import Processor
 from autocast.scripts.setup import setup_epd_model
-from autocast.types import Batch, EncodedBatch
+from autocast.types import Batch, EncodedBatch, EncodedSphericalBatch
 from autocast.utils import get_optimizer_config
 
 
@@ -289,6 +289,33 @@ class CondCaptureProcessor(Processor[EncodedBatch]):
 
     def loss(self, batch: EncodedBatch) -> Tensor:
         return torch.zeros((), device=batch.encoded_inputs.device)
+
+
+class SphericalLinearProcessor(Processor[EncodedSphericalBatch]):
+    """Test helper processor: one linear layer over the channels of (B, T, G, C).
+
+    It keeps the grid given in its config, as the spherical processors do.
+    """
+
+    def __init__(
+        self,
+        in_channels: int,
+        out_channels: int,
+        grid_type: str = "unset",
+        grid_shape: Sequence[int] = (),
+    ) -> None:
+        super().__init__()
+        self.grid_type = grid_type
+        self.grid_shape = tuple(grid_shape)
+        self.linear = nn.Linear(in_channels, out_channels)
+
+    def map(self, x: Tensor, global_cond: Tensor | None = None) -> Tensor:  # noqa: ARG002
+        return self.linear(x)
+
+    def loss(self, batch: EncodedSphericalBatch) -> Tensor:
+        return nn.functional.mse_loss(
+            self.map(batch.encoded_inputs), batch.encoded_output_fields
+        )
 
 
 if __name__ == "__main__":
