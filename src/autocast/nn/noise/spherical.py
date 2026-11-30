@@ -34,6 +34,13 @@ class SphericalDiffusionSource(SourceDistribution):
     The reference is ``(B, T, G, C)`` with the grid flattened to ``G = nlat * nlon``
     and one channel per value of ``kT``. Samples use the global random generator.
 
+    In evaluation mode the process continues across calls, as across the steps of
+    an autoregressive rollout in FCN3: the first frame of a call follows the last
+    frame of the previous call when the batch matches. ``reset_rollout_state``,
+    which the rollout calls at its start, restarts it from the stationary
+    distribution. In training mode every call starts from the stationary
+    distribution.
+
     Args:
         grid_type: torch-harmonics name of the grid.
         grid_shape: Shape of the grid, ``(nlat, nlon)``.
@@ -45,6 +52,7 @@ class SphericalDiffusionSource(SourceDistribution):
     """
 
     amplitudes: Tensor
+    state: Tensor | None
 
     def __init__(
         self,
@@ -73,6 +81,8 @@ class SphericalDiffusionSource(SourceDistribution):
             norm="ortho",
         )
         self.lambd = lambd
+        # Coefficients of the last frame, kept between calls in evaluation mode.
+        self.state = None
 
         degrees = torch.arange(self.isht.lmax, dtype=torch.float64)
         scales = torch.tensor([float(value) for value in kT], dtype=torch.float64)
@@ -86,6 +96,10 @@ class SphericalDiffusionSource(SourceDistribution):
             (degree_amplitudes[:, :, None] * order_weights).float(),  # (C, L, M)
             persistent=False,
         )
+
+    def reset_rollout_state(self) -> None:
+        """Restart the process from the stationary distribution at the next call."""
+        self.state = None
 
     @property
     def correlation(self) -> float:
@@ -108,11 +122,19 @@ class SphericalDiffusionSource(SourceDistribution):
             torch.randn(shape, device=device), torch.randn(shape, device=device)
         )
         innovation_scale = math.sqrt(max(0.0, 1.0 - self.correlation**2))
-        coefficients = [innovations[:, 0]]
+        first = innovations[:, 0]
+        if (
+            not self.training
+            and self.state is not None
+            and self.state.shape == first.shape
+        ):
+            first = self.correlation * self.state + innovation_scale * first
+        coefficients = [first]
         for innovation in innovations[:, 1:].unbind(dim=1):
             coefficients.append(
                 self.correlation * coefficients[-1] + innovation_scale * innovation
             )
+        self.state = None if self.training else coefficients[-1].detach()
         with torch.autocast(device_type=device.type, enabled=False):
             fields = self.isht(torch.stack(coefficients, dim=1))
         return rearrange(fields, "b t c lat lon -> b t (lat lon) c").to(
