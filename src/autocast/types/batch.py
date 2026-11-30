@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field, replace
-from typing import TypeVar
+from typing import Self, TypeVar
 
 import torch
 
@@ -41,24 +41,38 @@ def _check_spherical(grid_type: GridType) -> None:
 
 
 @dataclass
-class Sample:
-    """A batch in input data space."""
+class AbstractSample:
+    """Fields shared by the samples of every grid."""
 
-    input_fields: TensorTSC
-    output_fields: TensorTSC
+    input_fields: Tensor
+    output_fields: Tensor
     constant_scalars: TensorC | None
-    constant_fields: TensorSC | None
+    constant_fields: Tensor | None
     boundary_conditions: TensorS | None
 
 
 @dataclass
-class SphericalSample(Sample):
-    """A sample whose fields lie on the grid on the sphere named by ``grid_type``."""
+class Sample(AbstractSample):
+    """A batch in input data space."""
+
+    input_fields: TensorTSC
+    output_fields: TensorTSC
+    constant_fields: TensorSC | None
+
+
+@dataclass
+class SphericalSample(AbstractSample):
+    """A sample whose fields lie on the grid on the sphere named by ``grid_type``.
+
+    The grid is flattened to one dimension G, of shape ``grid_shape``: ``(nlat,
+    nlon)`` on regular grids and ``(npix,)`` on HEALPix.
+    """
 
     input_fields: TensorTGC
     output_fields: TensorTGC
     constant_fields: TensorGC | None
     grid_type: GridType = field(kw_only=True)
+    grid_shape: tuple[int, ...] = field(kw_only=True)
 
     def __post_init__(self) -> None:
         """Refuse the Cartesian grid."""
@@ -76,16 +90,16 @@ class EncodedSample:
 
 
 @dataclass
-class Batch:
-    """A batch in input data space."""
+class AbstractBatch:
+    """Fields and operations shared by the batches of every grid."""
 
-    input_fields: TensorBTSC
-    output_fields: TensorBTSC
+    input_fields: Tensor
+    output_fields: Tensor
     constant_scalars: TensorBC | None
-    constant_fields: TensorBSC | None
+    constant_fields: Tensor | None
     boundary_conditions: TensorS | None = None
 
-    def repeat(self, m: int) -> "Batch":
+    def repeat(self, m: int) -> Self:
         """Repeat batch members.
 
         This interleaves the batch dimension by repeating each sample m times.
@@ -116,7 +130,7 @@ class Batch:
             ),
         )
 
-    def to(self, device: torch.device | str) -> "Batch":
+    def to(self, device: torch.device | str) -> Self:
         """Move batch to device."""
         return replace(
             self,
@@ -139,7 +153,7 @@ class Batch:
             ),
         )
 
-    def pin_memory(self) -> "Batch":
+    def pin_memory(self) -> Self:
         """Pin CPU tensors for faster host-to-device transfer."""
         return replace(
             self,
@@ -164,16 +178,27 @@ class Batch:
 
 
 @dataclass
-class SphericalBatch(Batch):
+class Batch(AbstractBatch):
+    """A batch in input data space."""
+
+    input_fields: TensorBTSC
+    output_fields: TensorBTSC
+    constant_fields: TensorBSC | None
+
+
+@dataclass
+class SphericalBatch(AbstractBatch):
     """A batch whose fields lie on the grid on the sphere named by ``grid_type``.
 
-    ``repeat``, ``to`` and ``pin_memory`` return a SphericalBatch on the same grid.
+    The grid is flattened to one dimension G, of shape ``grid_shape``. ``repeat``,
+    ``to`` and ``pin_memory`` return a SphericalBatch on the same grid.
     """
 
     input_fields: TensorBTGC
     output_fields: TensorBTGC
     constant_fields: TensorBGC | None
     grid_type: GridType = field(kw_only=True)
+    grid_shape: tuple[int, ...] = field(kw_only=True)
 
     def __post_init__(self) -> None:
         """Refuse the Cartesian grid."""
@@ -181,15 +206,15 @@ class SphericalBatch(Batch):
 
 
 @dataclass
-class EncodedBatch:
-    """A batch after being processed by an Encoder."""
+class AbstractEncodedBatch:
+    """Fields and operations shared by the encoded batches of every grid."""
 
-    encoded_inputs: TensorBNC
-    encoded_output_fields: TensorBNC
+    encoded_inputs: Tensor
+    encoded_output_fields: Tensor
     global_cond: TensorBNC | None
     encoded_info: dict[str, Tensor]
 
-    def repeat(self, m: int) -> "EncodedBatch":
+    def repeat(self, m: int) -> Self:
         """Repeat batch members.
 
         This interleaves the batch dimension by repeating each sample m times.
@@ -216,7 +241,7 @@ class EncodedBatch:
             },
         )
 
-    def to(self, device: torch.device | str) -> "EncodedBatch":
+    def to(self, device: torch.device | str) -> Self:
         """Move batch to device."""
         return replace(
             self,
@@ -228,7 +253,7 @@ class EncodedBatch:
             encoded_info={k: v.to(device) for k, v in self.encoded_info.items()},
         )
 
-    def pin_memory(self) -> "EncodedBatch":
+    def pin_memory(self) -> Self:
         """Pin CPU tensors for faster host-to-device transfer."""
         return replace(
             self,
@@ -246,15 +271,24 @@ class EncodedBatch:
 
 
 @dataclass
-class EncodedSphericalBatch(EncodedBatch):
+class EncodedBatch(AbstractEncodedBatch):
+    """A batch after being processed by an Encoder."""
+
+    encoded_inputs: TensorBNC
+    encoded_output_fields: TensorBNC
+
+
+@dataclass
+class EncodedSphericalBatch(AbstractEncodedBatch):
     """An encoded batch whose fields still lie on the grid named by ``grid_type``.
 
-    Encoders that keep the grid, such as the identity encoder, return it.
+    Encoders that keep the grid, such as the spherical identity encoder, return it.
     """
 
     encoded_inputs: TensorBTGC
     encoded_output_fields: TensorBTGC
     grid_type: GridType = field(kw_only=True)
+    grid_shape: tuple[int, ...] = field(kw_only=True)
 
     def __post_init__(self) -> None:
         """Refuse the Cartesian grid."""

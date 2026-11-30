@@ -1,3 +1,4 @@
+import warnings
 from collections.abc import Callable, Sequence
 from itertools import pairwise
 from typing import Any, Literal
@@ -61,21 +62,36 @@ class BatchMixin:
     """A mixin class to provide Batch conversion functionality."""
 
     @staticmethod
-    def to_sample(data: dict, grid_type: GridType | None = None) -> Sample:
-        """Convert a dictionary of tensors to a Sample object.
+    def to_sample(data: dict) -> Sample:
+        """Convert a dictionary of tensors to a Sample object."""
+        return Sample(
+            input_fields=data["input_fields"],
+            output_fields=data["output_fields"],
+            constant_scalars=data.get("constant_scalars"),
+            constant_fields=data.get("constant_fields"),
+            boundary_conditions=data.get("boundary_conditions"),
+        )
 
-        With a ``grid_type`` on the sphere the result is a SphericalSample.
+    @staticmethod
+    def to_spherical_sample(data: dict, grid_type: GridType) -> SphericalSample:
+        """Convert a dictionary of tensors on a grid on the sphere to a SphericalSample.
+
+        The fields arrive as (T, *grid_shape, C) and leave as (T, G, C), with the grid
+        dimensions flattened into G and their shape kept in ``grid_shape``.
         """
-        fields = {
-            "input_fields": data["input_fields"],
-            "output_fields": data["output_fields"],
-            "constant_scalars": data.get("constant_scalars"),
-            "constant_fields": data.get("constant_fields"),
-            "boundary_conditions": data.get("boundary_conditions"),
-        }
-        if grid_type is None:
-            return Sample(**fields)
-        return SphericalSample(**fields, grid_type=grid_type)
+        input_fields = data["input_fields"]
+        constant_fields = data.get("constant_fields")
+        return SphericalSample(
+            input_fields=input_fields.flatten(1, -2),
+            output_fields=data["output_fields"].flatten(1, -2),
+            constant_scalars=data.get("constant_scalars"),
+            constant_fields=(
+                None if constant_fields is None else constant_fields.flatten(0, -2)
+            ),
+            boundary_conditions=data.get("boundary_conditions"),
+            grid_type=grid_type,
+            grid_shape=tuple(input_fields.shape[1:-1]),
+        )
 
 
 class SpatioTemporalDataset(Dataset, BatchMixin):
@@ -236,14 +252,11 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         self.stride = stride
         self.channel_idxs = channel_idxs
 
-        # Destructured here
-        (
-            self.n_trajectories,
-            self.n_timesteps,
-            self.width,
-            self.height,
-            self.n_channels,
-        ) = self.data.shape
+        # Destructured here: (N, T, *grid, C), with grid (W, H) on a Cartesian grid,
+        # (nlat, nlon) on a regular grid on the sphere and (npix,) on HEALPix
+        self.n_trajectories, self.n_timesteps, *grid, self.n_channels = self.data.shape
+        if len(grid) == 2:
+            self.width, self.height = grid
 
         # Windows are indexed, not stored. Window w of a trajectory holds frames
         # w * stride to w * stride + window_size - 1, the windows of
@@ -391,7 +404,7 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         HDF5 files are read whole. A `.pt` file is memory-mapped
         (`torch.load(mmap=True)`), so each item reads only its own window; a file
         that cannot be mapped, such as one saved without the zip format, is
-        loaded whole.
+        loaded whole, with a warning.
         """
         self.data_path = data_path
         if self.data_path.endswith(".h5") or self.data_path.endswith(".hdf5"):
@@ -400,7 +413,12 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         if self.data_path.endswith(".pt"):
             try:
                 payload = torch.load(self.data_path, mmap=True)
-            except RuntimeError:
+            except RuntimeError as error:
+                warnings.warn(
+                    f"Cannot memory-map {self.data_path} ({error}); "
+                    "loading it whole into memory.",
+                    stacklevel=2,
+                )
                 payload = torch.load(self.data_path)
             self._from_f(payload)
 
@@ -501,7 +519,9 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
                 self.dtype, copy=True
             )
 
-        return self.to_sample(item, self.grid_type)
+        if self.grid_type is None:
+            return self.to_sample(item)
+        return self.to_spherical_sample(item, self.grid_type)
 
     def set_up_normalization(self):
         """Set up normalizer (`None` if `self.use_normalization = False`)."""

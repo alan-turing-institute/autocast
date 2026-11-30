@@ -8,11 +8,13 @@ from autocast.types import (
     EncodedBatch,
     EncodedSphericalBatch,
     GridType,
+    Sample,
     SphericalBatch,
     SphericalSample,
 )
 
 SPHERE_GRIDS = [grid for grid in GridType if grid is not GridType.CARTESIAN]
+GRID_SHAPE = (4, 8)
 
 
 def _fields(batch_size: int = 2) -> dict[str, torch.Tensor]:
@@ -21,6 +23,16 @@ def _fields(batch_size: int = 2) -> dict[str, torch.Tensor]:
         "output_fields": torch.randn(batch_size, 2, 4, 8, 3),
         "constant_scalars": torch.randn(batch_size, 2),
         "constant_fields": torch.randn(batch_size, 4, 8, 2),
+    }
+
+
+def _sphere_fields(batch_size: int = 2) -> dict[str, torch.Tensor]:
+    """Fields with the 4 x 8 grid flattened into one dimension G of 32 points."""
+    return {
+        "input_fields": torch.randn(batch_size, 1, 32, 3),
+        "output_fields": torch.randn(batch_size, 2, 32, 3),
+        "constant_scalars": torch.randn(batch_size, 2),
+        "constant_fields": torch.randn(batch_size, 32, 2),
     }
 
 
@@ -39,27 +51,30 @@ def test_grid_type_is_its_string():
 @pytest.mark.parametrize("grid", SPHERE_GRIDS)
 def test_batch_operations_keep_the_grid(grid, monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    batch = SphericalBatch(**_fields(), grid_type=grid)
+    batch = SphericalBatch(**_sphere_fields(), grid_type=grid, grid_shape=GRID_SHAPE)
 
     for result in (batch.to("cpu"), batch.pin_memory(), batch.repeat(3)):
         assert type(result) is SphericalBatch
         assert result.grid_type is grid
+        assert result.grid_shape == GRID_SHAPE
     assert batch.repeat(3).input_fields.shape[0] == 6
 
 
 def test_encoded_batch_operations_keep_the_grid(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     encoded = EncodedSphericalBatch(
-        encoded_inputs=torch.randn(2, 1, 4, 8, 3),
-        encoded_output_fields=torch.randn(2, 2, 4, 8, 3),
+        encoded_inputs=torch.randn(2, 1, 32, 3),
+        encoded_output_fields=torch.randn(2, 2, 32, 3),
         global_cond=torch.randn(2, 2),
         encoded_info={},
         grid_type=GridType.HEALPIX,
+        grid_shape=(32,),
     )
 
     for result in (encoded.to("cpu"), encoded.pin_memory(), encoded.repeat(2)):
         assert type(result) is EncodedSphericalBatch
         assert result.grid_type is GridType.HEALPIX
+        assert result.grid_shape == (32,)
 
 
 def test_plain_batches_stay_plain(monkeypatch):
@@ -78,16 +93,26 @@ def test_plain_batches_stay_plain(monkeypatch):
         assert type(result) is EncodedBatch
 
 
+def test_spherical_types_are_not_the_cartesian_types():
+    assert not issubclass(SphericalSample, Sample)
+    assert not issubclass(SphericalBatch, Batch)
+    assert not issubclass(EncodedSphericalBatch, EncodedBatch)
+
+
 def test_spherical_types_refuse_the_cartesian_grid():
     sample_fields = {
-        "input_fields": torch.randn(1, 4, 8, 3),
-        "output_fields": torch.randn(1, 4, 8, 3),
+        "input_fields": torch.randn(1, 32, 3),
+        "output_fields": torch.randn(1, 32, 3),
         "constant_scalars": None,
         "constant_fields": None,
         "boundary_conditions": None,
     }
 
     with pytest.raises(ValueError, match="grid on the sphere"):
-        SphericalSample(**sample_fields, grid_type=GridType.CARTESIAN)
+        SphericalSample(
+            **sample_fields, grid_type=GridType.CARTESIAN, grid_shape=GRID_SHAPE
+        )
     with pytest.raises(ValueError, match="grid on the sphere"):
-        SphericalBatch(**_fields(), grid_type=GridType.CARTESIAN)
+        SphericalBatch(
+            **_sphere_fields(), grid_type=GridType.CARTESIAN, grid_shape=GRID_SHAPE
+        )

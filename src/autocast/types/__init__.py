@@ -1,6 +1,9 @@
 from autocast.types.collation import collate_batches, collate_encoded_samples
 
 from .batch import (
+    AbstractBatch,
+    AbstractEncodedBatch,
+    AbstractSample,
     Batch,
     BatchT,
     EncodedBatch,
@@ -42,6 +45,9 @@ from .types import (
 )
 
 __all__ = [
+    "AbstractBatch",
+    "AbstractEncodedBatch",
+    "AbstractSample",
     "ArrayLike",
     "Batch",
     "BatchT",

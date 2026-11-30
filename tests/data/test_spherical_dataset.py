@@ -84,9 +84,9 @@ def test_windows_match_unfold(shard, payload):
     assert len(dataset) == windows.shape[0] == N_RUNS * n_windows
     for index in range(len(dataset)):
         sample = dataset[index]
-        assert torch.equal(sample.input_fields, windows[index, :n_in])
-        assert torch.equal(sample.output_fields, windows[index, n_in:])
-    assert torch.equal(dataset[-1].output_fields, windows[-1, n_in:])
+        assert torch.equal(sample.input_fields, windows[index, :n_in].flatten(1, -2))
+        assert torch.equal(sample.output_fields, windows[index, n_in:].flatten(1, -2))
+    assert torch.equal(dataset[-1].output_fields, windows[-1, n_in:].flatten(1, -2))
     assert dataset.sample_trajectory_indices == [
         run for run in range(N_RUNS) for _ in range(n_windows)
     ]
@@ -117,17 +117,20 @@ def test_samples_and_batches_keep_the_grid(shard, monkeypatch):
     assert dataset.grid_type is GridType.LEGENDRE_GAUSS
     assert type(sample) is SphericalSample
     assert sample.grid_type is GridType.LEGENDRE_GAUSS
+    assert sample.grid_shape == (N_LAT, N_LON)
 
     batch = next(iter(DataLoader(dataset, batch_size=4, collate_fn=collate_batches)))
 
     assert type(batch) is SphericalBatch
     assert batch.grid_type is GridType.LEGENDRE_GAUSS
-    assert batch.input_fields.shape == (4, 1, N_LAT, N_LON, N_CHANNELS)
+    assert batch.grid_shape == (N_LAT, N_LON)
+    assert batch.input_fields.shape == (4, 1, N_LAT * N_LON, N_CHANNELS)
     assert batch.constant_fields is not None
-    assert batch.constant_fields.shape == (4, N_LAT, N_LON, 2)
+    assert batch.constant_fields.shape == (4, N_LAT * N_LON, 2)
     for moved in (batch.to("cpu"), batch.pin_memory(), batch.repeat(2)):
         assert type(moved) is SphericalBatch
         assert moved.grid_type is GridType.LEGENDRE_GAUSS
+        assert moved.grid_shape == (N_LAT, N_LON)
     assert batch.repeat(2).input_fields.shape[0] == 8
 
 
@@ -180,8 +183,20 @@ def test_samples_on_different_grids_are_not_collated(payload, cartesian_payload)
         data_path=None, data=dict(payload, grid_type="equiangular")
     )
     plain = SpatioTemporalDataset(data_path=None, data=cartesian_payload)
+    narrower = SpatioTemporalDataset(
+        data_path=None,
+        data=dict(
+            payload,
+            data=payload["data"][:, :, :, :4],
+            constant_fields=payload["constant_fields"][:, :, :4],
+        ),
+    )
 
-    for samples in ([sphere[0], other[0]], [sphere[0], plain[0]]):
+    for samples in (
+        [sphere[0], other[0]],
+        [sphere[0], plain[0]],
+        [sphere[0], narrower[0]],
+    ):
         with pytest.raises(ValueError, match="different grids"):
             collate_batches(samples)
 
