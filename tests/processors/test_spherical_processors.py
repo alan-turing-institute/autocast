@@ -7,7 +7,7 @@ from conftest import _single_item_collate
 from omegaconf import OmegaConf
 from torch.utils.data import DataLoader
 
-pytest.importorskip("torch_harmonics")
+torch_harmonics = pytest.importorskip("torch_harmonics")
 
 from autocast.models.processor import ProcessorModel  # noqa: E402
 from autocast.processors.spherical import LSNOProcessor, SFNOProcessor  # noqa: E402
@@ -155,3 +155,9 @@ def test_setup_builds_the_processor_from_its_config(tmp_path, name, REPO_ROOT):
 
     assert isinstance(model.processor, SFNOProcessor | LSNOProcessor)
     assert model(batch).shape == batch.output_fields.shape
+    weights = torch_harmonics.as_grid(
+        "legendre-gauss", nlat=N_LAT, nlon=N_LON
+    ).quad_weights.float()
+    assert model.val_metrics is not None
+    for metric in model.val_metrics.values():
+        torch.testing.assert_close(metric.quadrature_weights, weights / weights.sum())

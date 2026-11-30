@@ -31,6 +31,10 @@ class BTSCMetric(BaseMetric[TensorBTSC | TensorBTSCM, TensorBTSC]):
         dist_sync_on_step: Synchronize metric state across processes at each forward()
     """
 
+    # The deterministic scores below reduce space with spatial_mean, spatial_std and
+    # spatial_variance, so they take the quadrature weights of a spherical grid.
+    supports_quadrature_weights: bool = True
+
     def _check_input(
         self, y_pred: ArrayLike, y_true: ArrayLike
     ) -> tuple[TensorBTSC, TensorBTSC]:
@@ -113,7 +117,7 @@ class MSE(BTSCMetric):
     def _score(self, y_pred: TensorBTSC, y_true: TensorBTSC) -> TensorBTC:
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
-        return torch.mean((y_pred - y_true) ** 2, dim=spatial_dims)
+        return self.spatial_mean((y_pred - y_true) ** 2, spatial_dims)
 
 
 class MAE(BTSCMetric):
@@ -124,7 +128,7 @@ class MAE(BTSCMetric):
     def _score(self, y_pred: TensorBTSC, y_true: TensorBTSC) -> TensorBTC:
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
-        return torch.mean((y_pred - y_true).abs(), dim=spatial_dims)
+        return self.spatial_mean((y_pred - y_true).abs(), spatial_dims)
 
 
 class NMAE(BTSCMetric):
@@ -147,8 +151,10 @@ class NMAE(BTSCMetric):
     def _score(self, y_pred: TensorBTSC, y_true: TensorBTSC) -> TensorBTC:
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
-        norm = torch.mean(torch.abs(y_true), dim=spatial_dims)
-        return torch.mean((y_pred - y_true).abs(), dim=spatial_dims) / (norm + self.eps)
+        norm = self.spatial_mean(torch.abs(y_true), spatial_dims)
+        return self.spatial_mean((y_pred - y_true).abs(), spatial_dims) / (
+            norm + self.eps
+        )
 
 
 class NMSE(BTSCMetric):
@@ -171,8 +177,10 @@ class NMSE(BTSCMetric):
     def _score(self, y_pred: TensorBTSC, y_true: TensorBTSC) -> TensorBTC:
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
-        norm = torch.mean(y_true**2, dim=spatial_dims)
-        return torch.mean((y_pred - y_true) ** 2, dim=spatial_dims) / (norm + self.eps)
+        norm = self.spatial_mean(y_true**2, spatial_dims)
+        return self.spatial_mean((y_pred - y_true) ** 2, spatial_dims) / (
+            norm + self.eps
+        )
 
 
 class RMSE(BTSCMetric):
@@ -183,7 +191,7 @@ class RMSE(BTSCMetric):
     def _score(self, y_pred: TensorBTSC, y_true: TensorBTSC) -> TensorBTC:
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
-        return torch.sqrt(torch.mean((y_pred - y_true) ** 2, dim=spatial_dims))
+        return torch.sqrt(self.spatial_mean((y_pred - y_true) ** 2, spatial_dims))
 
 
 class NRMSE(BTSCMetric):
@@ -206,9 +214,9 @@ class NRMSE(BTSCMetric):
     def _score(self, y_pred: TensorBTSC, y_true: TensorBTSC) -> TensorBTC:
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
-        norm = torch.mean(y_true**2, dim=spatial_dims)
+        norm = self.spatial_mean(y_true**2, spatial_dims)
         return torch.sqrt(
-            torch.mean((y_pred - y_true) ** 2, dim=spatial_dims) / (norm + self.eps)
+            self.spatial_mean((y_pred - y_true) ** 2, spatial_dims) / (norm + self.eps)
         )
 
 
@@ -236,8 +244,8 @@ class VMSE(BTSCMetric):
     def _score(self, y_pred: TensorBTSC, y_true: TensorBTSC) -> TensorBTC:
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
-        norm_var = torch.std(y_true, dim=spatial_dims) ** 2
-        return torch.mean((y_pred - y_true) ** 2, dim=spatial_dims) / (
+        norm_var = self.spatial_std(y_true, spatial_dims) ** 2
+        return self.spatial_mean((y_pred - y_true) ** 2, spatial_dims) / (
             norm_var + self.eps
         )
 
@@ -269,8 +277,8 @@ class VRMSE(BTSCMetric):
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
 
-        norm_std = torch.std(y_true, dim=spatial_dims)
-        return torch.sqrt(torch.mean((y_pred - y_true) ** 2, dim=spatial_dims)) / (
+        norm_std = self.spatial_std(y_true, spatial_dims)
+        return torch.sqrt(self.spatial_mean((y_pred - y_true) ** 2, spatial_dims)) / (
             norm_std + self.eps
         )
 
@@ -303,8 +311,8 @@ class VMSE2(BTSCMetric):
     def _score(self, y_pred: TensorBTSC, y_true: TensorBTSC) -> TensorBTC:
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
-        norm_var = torch.var(y_true, dim=spatial_dims)
-        return torch.mean((y_pred - y_true) ** 2, dim=spatial_dims) / (
+        norm_var = self.spatial_variance(y_true, spatial_dims)
+        return self.spatial_mean((y_pred - y_true) ** 2, spatial_dims) / (
             norm_var + self.eps
         )
 
@@ -339,8 +347,8 @@ class VRMSE2(BTSCMetric):
         self.n_spatial_dims = self._infer_n_spatial_dims(y_pred)
         spatial_dims = tuple(range(-self.n_spatial_dims - 1, -1))
 
-        norm_var = torch.var(y_true, dim=spatial_dims)
-        mse = torch.mean((y_pred - y_true) ** 2, dim=spatial_dims)
+        norm_var = self.spatial_variance(y_true, spatial_dims)
+        mse = self.spatial_mean((y_pred - y_true) ** 2, spatial_dims)
         return torch.sqrt(mse / (norm_var + self.eps))
 
 
@@ -612,6 +620,9 @@ def _cross_correlation_rmse_bands(
 class PowerSpectrumRMSE(BTSCMetric):
     """Average power spectrum RMSE across first three LOLA eval bands."""
 
+    # Isotropic planar FFT spectra: undefined on a flattened spherical grid.
+    supports_quadrature_weights: bool = False
+
     name: str = "psrmse"
 
     def __init__(
@@ -678,6 +689,9 @@ class PowerSpectrumRMSETail(PowerSpectrumRMSE):
 
 class PowerSpectrumCCRMSE(BTSCMetric):
     """Average cross-correlation RMSE across first three LOLA eval bands."""
+
+    # Isotropic planar FFT spectra: undefined on a flattened spherical grid.
+    supports_quadrature_weights: bool = False
 
     name: str = "pscc"
 

@@ -80,6 +80,11 @@ def test_setup_builds_an_epd_for_spherical_shards(tmp_path):
                 },
                 "train_in_latent_space": False,
                 "loss_func": {"_target_": "torch.nn.MSELoss"},
+                # No metrics, so the setup needs no quadrature weights from
+                # torch-harmonics, which the default environment lacks.
+                "train_metrics": [],
+                "val_metrics": [],
+                "test_metrics": [],
             },
             "optimizer": get_optimizer_config(),
         }

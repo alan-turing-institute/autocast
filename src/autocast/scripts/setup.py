@@ -18,6 +18,7 @@ from autocast.data.dataset import TheWell
 from autocast.decoders.base import Decoder
 from autocast.encoders.base import Encoder, EncoderWithCond
 from autocast.encoders.identity import SphericalIdentityEncoder
+from autocast.metrics.base import weight_metrics_on_grid
 from autocast.models.autoencoder import AE, AELoss
 from autocast.models.encoder_decoder import EncoderDecoder
 from autocast.models.encoder_processor_decoder import EncoderProcessorDecoder
@@ -722,7 +723,12 @@ def setup_processor_model(
     if is_ensemble:
         kwargs["n_members"] = model_config.get("n_members")
 
-    return cls(**kwargs)
+    model = cls(**kwargs)
+    if isinstance(example_batch, EncodedSphericalBatch):
+        weight_metrics_on_grid(
+            model, example_batch.grid_type.value, example_batch.grid_shape
+        )
+    return model
 
 
 def _load_residual_delta_normalizer(
@@ -892,7 +898,12 @@ def setup_epd_model(  # noqa: PLR0915
     if is_ensemble:
         kwargs["n_members"] = model_config.get("n_members")
 
-    return cls(**kwargs)
+    model = cls(**kwargs)
+    if isinstance(example_batch, SphericalBatch):
+        weight_metrics_on_grid(
+            model, example_batch.grid_type.value, example_batch.grid_shape
+        )
+    return model
 
 
 def _resolve_input_noise_injector(model_config: DictConfig) -> tuple[Any | None, int]:

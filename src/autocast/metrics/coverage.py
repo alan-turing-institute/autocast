@@ -28,6 +28,8 @@ class Coverage(BTSCMMetric):
     prediction interval defined by the coverage level.
     """
 
+    supports_quadrature_weights: bool = True
+
     name: str = "coverage"
 
     def __init__(self, coverage_level: float = 0.95, **kwargs):

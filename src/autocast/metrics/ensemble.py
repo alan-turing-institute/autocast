@@ -135,6 +135,19 @@ class BTSCMMetric(BaseMetric[TensorBTSCM, TensorBTSC]):
             )
         self.score_dims = score_dims
 
+    def weight_by_quadrature(self, quadrature_weights: Tensor) -> None:
+        """Weight the spatial mean of the score by the quadrature of the sphere.
+
+        Only the spatial reduction (``score_dims='spatial'``) takes the weights.
+        """
+        if self.score_dims != "spatial":
+            msg = (
+                f"{type(self).__name__} takes quadrature weights only with "
+                f"score_dims='spatial', got {self.score_dims!r}."
+            )
+            raise ValueError(msg)
+        super().weight_by_quadrature(quadrature_weights)
+
     @abc.abstractmethod
     def _score(self, y_pred: TensorBTSCM, y_true: TensorBTSC) -> TensorBTSC: ...
 
@@ -157,7 +170,7 @@ class BTSCMMetric(BaseMetric[TensorBTSCM, TensorBTSC]):
         if self.score_dims == "spatial":
             n_spatial_dims = self._infer_n_spatial_dims(result)
             spatial_dims = tuple(range(2, 2 + n_spatial_dims))
-            return result.mean(dim=spatial_dims)  # (B, T, C)
+            return self.spatial_mean(result, spatial_dims)  # (B, T, C)
         if self.score_dims == "temporal":
             return result.mean(dim=1)  # (B, S, C)
         return result  # (B, T, S, C)
@@ -505,6 +518,8 @@ class CRPS(BTSCMMetric):
     https://doi.org/10.1175/1520-0434(2000)015<0559:DOTCRP>2.0.CO;2.
     """
 
+    supports_quadrature_weights: bool = True
+
     name: str = "crps"
 
     def _score(self, y_pred: TensorBTSCM, y_true: TensorBTSC) -> TensorBTSC:
@@ -535,6 +550,8 @@ class CRPSMAETerm(BTSCMMetric):
         so it is MAE-like, but it is **not** the deterministic MAE of the ensemble mean.
     """
 
+    supports_quadrature_weights: bool = True
+
     name: str = "crps_mae_term"
 
     def _score(self, y_pred: TensorBTSCM, y_true: TensorBTSC) -> TensorBTSC:
@@ -553,6 +570,8 @@ class CRPSSpreadTerm(BTSCMMetric):
         represented via the sort-based identity used elsewhere in this module.
     """
 
+    supports_quadrature_weights: bool = True
+
     name: str = "crps_spread_term"
 
     def _score(self, y_pred: TensorBTSCM, y_true: TensorBTSC) -> TensorBTSC:
@@ -567,6 +586,8 @@ class FairCRPS(BTSCMMetric):
     Ferro, C.A.T. (2014), Fair scores for ensemble forecasts. Q.J.R. Meteorol. Soc.,
     140: 1917-1923. https://doi.org/10.1002/qj.2270
     """
+
+    supports_quadrature_weights: bool = True
 
     name: str = "fcrps"
 
@@ -593,6 +614,8 @@ class FairCRPS(BTSCMMetric):
 class FairCRPSMAETerm(BTSCMMetric):
     """Mean-absolute-error term in the fCRPS decomposition."""
 
+    supports_quadrature_weights: bool = True
+
     name: str = "fcrps_mae_term"
 
     def _score(self, y_pred: TensorBTSCM, y_true: TensorBTSC) -> TensorBTSC:
@@ -603,6 +626,8 @@ class FairCRPSMAETerm(BTSCMMetric):
 
 class FairCRPSSpreadTerm(BTSCMMetric):
     """Pairwise spread term in the fCRPS decomposition."""
+
+    supports_quadrature_weights: bool = True
 
     name: str = "fcrps_spread_term"
 
@@ -687,6 +712,8 @@ class AlphaFairCRPS(BTSCMMetric):
         arXiv preprint arXiv:2412.15832.
     """
 
+    supports_quadrature_weights: bool = True
+
     name: str = "afcrps"
 
     def __init__(
@@ -727,6 +754,8 @@ class AlphaFairCRPSMAETerm(BTSCMMetric):
     consistently.
     """
 
+    supports_quadrature_weights: bool = True
+
     name: str = "afcrps_mae_term"
 
     def __init__(
@@ -753,6 +782,8 @@ class AlphaFairCRPSMAETerm(BTSCMMetric):
 
 class AlphaFairCRPSSpreadTerm(BTSCMMetric):
     """Pairwise spread term in the afCRPS decomposition."""
+
+    supports_quadrature_weights: bool = True
 
     name: str = "afcrps_spread_term"
 
@@ -809,6 +840,8 @@ class LogScore(BTSCMMetric):
     Gneiting, T. and Raftery, A.E. (2007). Strictly proper scoring rules,
     prediction, and estimation. J. Amer. Statist. Assoc., 102(477), 359-378.
     """
+
+    supports_quadrature_weights: bool = True
 
     name: str = "log_score"
 
@@ -1525,6 +1558,8 @@ class SpreadSkillRatio(BTSCMMetric):
 
     """
 
+    supports_quadrature_weights: bool = True
+
     name: str = "ssr"
 
     def __init__(self, eps: float = 1e-6, **kwargs):
@@ -1574,8 +1609,8 @@ class SpreadSkillRatio(BTSCMMetric):
         if self.score_dims == "spatial":
             n_spatial_dims = self._infer_n_spatial_dims(y_true_tensor)
             spatial_dims = tuple(range(2, 2 + n_spatial_dims))
-            skill_sq = skill_sq.mean(dim=spatial_dims)
-            spread_var = spread_var.mean(dim=spatial_dims)
+            skill_sq = self.spatial_mean(skill_sq, spatial_dims)
+            spread_var = self.spatial_mean(spread_var, spatial_dims)
         elif self.score_dims == "temporal":
             skill_sq = skill_sq.mean(dim=1)
             spread_var = spread_var.mean(dim=1)
@@ -1629,6 +1664,8 @@ class PooledSpreadSkillRatio(BTSCMMetric):
         rejected rather than silently ignored.
 
     """
+
+    supports_quadrature_weights: bool = True
 
     name: str = "ssr_pooled"
 
@@ -1704,13 +1741,19 @@ class PooledSpreadSkillRatio(BTSCMMetric):
         # denominator are both summed over exactly the trajectories that
         # reached lead k.
         n_spatial_dims = self._infer_n_spatial_dims(y_true_tensor)
-        reduce_dims = (0, *range(2, 2 + n_spatial_dims))
+        spatial_dims = tuple(range(2, 2 + n_spatial_dims))
+        if self.quadrature_weights is None:
+            reduce_dims = (0, *spatial_dims)
+            sum_var = spread_var.sum(dim=reduce_dims)
+            sum_sse = skill_sq.sum(dim=reduce_dims)
+        else:
+            # Quadrature-weighted means over the sphere, summed over the batch: the
+            # two accumulators still share one normalisation, which cancels.
+            sum_var = self.spatial_mean(spread_var, spatial_dims).sum(dim=0)
+            sum_sse = self.spatial_mean(skill_sq, spatial_dims).sum(dim=0)
 
         self._accumulate_over_leads(
-            {
-                "sum_var": spread_var.sum(dim=reduce_dims),
-                "sum_sse": skill_sq.sum(dim=reduce_dims),
-            },
+            {"sum_var": sum_var, "sum_sse": sum_sse},
             int(y_true_tensor.shape[0]),
         )
 
@@ -1761,6 +1804,8 @@ class EnsembleSpread(BTSCMMetric):
             \sqrt{\left\langle \mathrm{Var}_{m,\text{unbiased}}(x_m)\right\rangle}.
     """
 
+    supports_quadrature_weights: bool = True
+
     name: str = "spread"
 
     def __init__(
@@ -1801,7 +1846,7 @@ class EnsembleSpread(BTSCMMetric):
         if self.score_dims == "spatial":
             n_spatial_dims = self._infer_n_spatial_dims(y_true_tensor)
             spatial_dims = tuple(range(2, 2 + n_spatial_dims))
-            spread_var = spread_var.mean(dim=spatial_dims)
+            spread_var = self.spatial_mean(spread_var, spatial_dims)
         elif self.score_dims == "temporal":
             spread_var = spread_var.mean(dim=1)
 
@@ -1835,6 +1880,8 @@ class EnsembleSkill(BTSCMMetric):
         dimension and then computes RMSE.
     """
 
+    supports_quadrature_weights: bool = True
+
     name: str = "skill"
 
     def _score(self, y_pred: TensorBTSCM, y_true: TensorBTSC) -> TensorBTSC:
@@ -1854,7 +1901,7 @@ class EnsembleSkill(BTSCMMetric):
         if self.score_dims == "spatial":
             n_spatial_dims = self._infer_n_spatial_dims(y_true_tensor)
             spatial_dims = tuple(range(2, 2 + n_spatial_dims))
-            skill_sq = skill_sq.mean(dim=spatial_dims)
+            skill_sq = self.spatial_mean(skill_sq, spatial_dims)
         elif self.score_dims == "temporal":
             skill_sq = skill_sq.mean(dim=1)
 
@@ -1904,6 +1951,8 @@ class WinklerScore(BTSCMMetric):
     Prediction, and Estimation. Journal of the American Statistical Association,
     102(477), 359-378. https://doi.org/10.1198/016214506000001437
     """
+
+    supports_quadrature_weights: bool = True
 
     name: str = "winkler"
 
