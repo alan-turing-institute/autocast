@@ -468,10 +468,9 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
             raise IndexError(idx)
         trajectory, window = divmod(idx, self._windows_per_trajectory)
         start = window * self.stride
-        # A copy of this window only: of a memory-mapped file nothing else is read.
-        fields = self.data[trajectory, start : start + self._window_size].to(
-            self.dtype, copy=True
-        )
+        # The frames of this window, a view of the data when the dtype matches.
+        # collate_batches stacks the items into new tensors, so no copy is needed.
+        fields = self.data[trajectory, start : start + self._window_size].to(self.dtype)
         input_fields = fields[: self.n_steps_input]
         output_fields = (
             input_fields if self.autoencoder_mode else fields[self.n_steps_input :]
