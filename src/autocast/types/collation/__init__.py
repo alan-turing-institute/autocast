@@ -21,6 +21,8 @@ def collate_batches(samples: Sequence[AbstractSample]) -> AbstractBatch:
     grids that differ in name or shape, or spherical samples mixed with plain ones,
     raise `ValueError`.
     """
+    # TODO: each sample type could define how it builds a batch, so that the
+    # collator only needs to know about AbstractSample (follow-up PR).
     if len(samples) == 0:
         msg = "collate_batches expects at least one sample"
         raise ValueError(msg)
