@@ -510,13 +510,9 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
             "output_fields": output_fields,
         }
         if self.constant_scalars is not None:
-            item["constant_scalars"] = self.constant_scalars[trajectory].to(
-                self.dtype, copy=True
-            )
+            item["constant_scalars"] = self.constant_scalars[trajectory].to(self.dtype)
         if self.constant_fields is not None:
-            item["constant_fields"] = self.constant_fields[trajectory].to(
-                self.dtype, copy=True
-            )
+            item["constant_fields"] = self.constant_fields[trajectory].to(self.dtype)
 
         if self.grid_type is None:
             return self.to_sample(item)
