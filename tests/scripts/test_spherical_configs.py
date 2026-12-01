@@ -66,3 +66,20 @@ def test_spherical_experiment_composes(REPO_ROOT, experiment, processor, sizes):
     assert set(cfg.eval.metrics) <= SPHERICAL_METRICS
     assert not cfg.eval.batch_indices
     assert not OmegaConf.missing_keys(cfg)
+
+
+def test_spherical_flow_matching_placeholder_composes(REPO_ROOT):
+    with initialize_config_dir(
+        version_base=None, config_dir=str(REPO_ROOT / "src/autocast/configs")
+    ):
+        cfg = compose(
+            config_name="encoder_processor_decoder",
+            overrides=["processor@model.processor=spherical_flow_matching"],
+        )
+    processor = cfg.model.processor
+
+    assert processor._target_ == (
+        "autocast.processors.spherical.SphericalFlowMatchingProcessor"
+    )
+    assert processor.backbone._target_.endswith("SphericalTemporalBackbone")
+    assert processor.source._target_.endswith("SphericalDiffusionSource")

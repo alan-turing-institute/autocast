@@ -9,6 +9,7 @@ import pytest
 import torch
 from conftest import _single_item_collate
 from omegaconf import OmegaConf
+from torch import nn
 from torch.utils.data import DataLoader
 
 torch_harmonics = pytest.importorskip("torch_harmonics")
@@ -17,6 +18,7 @@ from autocast.models.processor import ProcessorModel  # noqa: E402
 from autocast.processors.spherical import (  # noqa: E402
     LSNOProcessor,
     SFNOProcessor,
+    SphericalFlowMatchingProcessor,
     SphericalProcessor,
     SphericalTransformerProcessor,
     SphericalUNetProcessor,
@@ -245,4 +247,16 @@ def test_spin_disco_is_a_placeholder():
             embed_dim=8,
             num_layers=2,
             kernel_shape=(3, 3),
+        )
+
+
+def test_spherical_flow_matching_is_a_placeholder():
+    with pytest.raises(NotImplementedError, match="aiphys #251"):
+        SphericalFlowMatchingProcessor(
+            backbone=nn.Identity(),
+            grid_type="legendre-gauss",
+            grid_shape=(N_LAT, N_LON),
+            flow_ode_steps=4,
+            n_steps_output=1,
+            n_channels_out=3,
         )

@@ -17,6 +17,7 @@ from torch_harmonics.examples.models import (  # pyright: ignore[reportMissingIm
     SphericalUNet,
 )
 
+from autocast.nn.noise.source import SourceDistribution
 from autocast.processors.base import Processor
 from autocast.types import EncodedSphericalBatch, Tensor
 
@@ -529,5 +530,52 @@ class SpinDISCOProcessor(SphericalProcessor):
         kernel_shape: Sequence[int],
         loss_func: nn.Module | None = None,
     ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+
+class SphericalFlowMatchingProcessor(Processor[EncodedSphericalBatch]):
+    """Flow matching on a regular grid on the sphere (placeholder).
+
+    Planned: the flow-matching processor of AutoCast for spherical batches, with a
+    ``SphericalTemporalBackbone`` as the vector field conditioned on the flow time
+    and the spherical noise of ``SphericalDiffusionSource`` as the source
+    distribution, the probabilistic baseline of the scoping table of aiphys #251
+    (Price et al. 2025). ``FlowMatchingProcessor`` takes Cartesian batches and
+    averages the squared velocity error uniformly over the grid points, so the
+    spherical processor weights that error by the quadrature of the grid.
+    Backend: PyTorch, torch-harmonics.
+
+    Args:
+        backbone: Vector field conditioned on the flow time.
+        grid_type: torch-harmonics name of the grid of the data.
+        grid_shape: Shape of the grid of the data, ``(nlat, nlon)``.
+        flow_ode_steps: Number of steps of the integrator of the flow.
+        n_steps_output: Number of output time steps.
+        n_channels_out: Output channels per time step.
+        integrator: "euler", "heun" or "ab3", as in ``FlowMatchingProcessor``.
+        source: Source distribution of the flow.
+    """
+
+    def __init__(
+        self,
+        *,
+        backbone: nn.Module,
+        grid_type: str,
+        grid_shape: Sequence[int],
+        flow_ode_steps: int = 1,
+        n_steps_output: int = 4,
+        n_channels_out: int = 1,
+        integrator: str = "euler",
+        source: SourceDistribution | None = None,
+    ) -> None:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+    def map(self, x: Tensor, global_cond: Tensor | None) -> Tensor:
+        msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
+        raise NotImplementedError(msg)
+
+    def loss(self, batch: EncodedSphericalBatch) -> Tensor:
         msg = f"{type(self).__name__} is planned in aiphys #251, not implemented yet."
         raise NotImplementedError(msg)
