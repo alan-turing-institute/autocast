@@ -1,5 +1,8 @@
-# Placeholder (aiphys #251): spherical U-Net of torch-harmonics with DISCO convolutions.
-# Instantiating it raises NotImplementedError; the sizes are set once it exists.
+# Spherical U-Net of torch-harmonics with DISCO convolutions (Liu-Schiaffini et al.
+# 2024, Tab. 4). Needs the spherical extra. The grid comes from the data, and stage i
+# works on a grid coarsened by 2^(i+1). embed_dims and depths are set per run. The
+# other arguments keep the defaults of torch-harmonics, among them the dropout rates
+# 0.1 (convolutions), 0.1 (stochastic depth) and 0.5 (residual connections).
 _target_: autocast.processors.spherical.SphericalUNetProcessor
 in_channels: auto
 out_channels: auto
@@ -7,5 +10,6 @@ n_steps_input: auto
 n_steps_output: auto
 grid_type: auto
 grid_shape: auto
-embed_dims: null
-depths: null
+internal_grid_type: legendre-gauss
+embed_dims: ???
+depths: ???

@@ -1,4 +1,8 @@
-"""SFNO and LSNO processors map fields on a Gauss-Legendre grid of the sphere."""
+"""The processors of torch-harmonics map fields on a Gauss-Legendre grid of the sphere.
+
+The grid is 16 x 32 so that the two stages of the U-Net work on 8 x 16 and 4 x 8, the
+grids of the model tests of torch-harmonics.
+"""
 
 import lightning as L
 import pytest
@@ -13,6 +17,7 @@ from autocast.models.processor import ProcessorModel  # noqa: E402
 from autocast.processors.spherical import (  # noqa: E402
     LSNOProcessor,
     SFNOProcessor,
+    SphericalProcessor,
     SphericalTransformerProcessor,
     SphericalUNetProcessor,
     SpinDISCOProcessor,
@@ -22,10 +27,12 @@ from autocast.scripts.setup import setup_datamodule, setup_epd_model  # noqa: E4
 from autocast.types import EncodedSphericalBatch, GridType  # noqa: E402
 from autocast.utils import get_optimizer_config  # noqa: E402
 
-N_LAT, N_LON, N_FIELDS, N_APPENDED = 8, 16, 3, 2
+N_LAT, N_LON, N_FIELDS, N_APPENDED = 16, 32, 3, 2
 
 
-@pytest.fixture(params=["sfno", "lsno"])
+@pytest.fixture(
+    params=["sfno", "lsno", "unet", "transformer-neighborhood", "transformer-global"]
+)
 def processor(request):
     if request.param == "sfno":
         return SFNOProcessor(
@@ -39,7 +46,32 @@ def processor(request):
             embed_dim=8,
             num_layers=2,
         )
-    return LSNOProcessor(
+    if request.param == "lsno":
+        return LSNOProcessor(
+            in_channels=N_FIELDS + N_APPENDED,
+            out_channels=N_FIELDS,
+            n_steps_input=1,
+            n_steps_output=2,
+            grid_type="legendre-gauss",
+            grid_shape=(N_LAT, N_LON),
+            scale_factor=2,
+            embed_dim=8,
+            num_layers=2,
+            sfno_block_frequency=2,
+            filter_basis_type="morlet",
+        )
+    if request.param == "unet":
+        return SphericalUNetProcessor(
+            in_channels=N_FIELDS + N_APPENDED,
+            out_channels=N_FIELDS,
+            n_steps_input=1,
+            n_steps_output=2,
+            grid_type="legendre-gauss",
+            grid_shape=(N_LAT, N_LON),
+            embed_dims=(4, 8),
+            depths=(1, 1),
+        )
+    return SphericalTransformerProcessor(
         in_channels=N_FIELDS + N_APPENDED,
         out_channels=N_FIELDS,
         n_steps_input=1,
@@ -48,9 +80,9 @@ def processor(request):
         grid_shape=(N_LAT, N_LON),
         scale_factor=2,
         embed_dim=8,
-        num_layers=2,
-        sfno_block_frequency=2,
-        filter_basis_type="morlet",
+        num_layers=1,
+        num_heads=2,
+        attention_mode=request.param.removeprefix("transformer-"),
     )
 
 
@@ -112,8 +144,25 @@ def test_healpix_grid_is_refused():
         )
 
 
-@pytest.mark.parametrize("name", ["sfno", "lsno"])
-def test_setup_builds_the_processor_from_its_config(tmp_path, name, REPO_ROOT):
+@pytest.mark.parametrize(
+    ("name", "sizes"),
+    [
+        ("sfno", {"scale_factor": 2, "embed_dim": 8, "num_layers": 2}),
+        ("lsno", {"scale_factor": 2, "embed_dim": 8, "num_layers": 2}),
+        ("spherical_unet", {"embed_dims": [4, 8], "depths": [1, 1]}),
+        (
+            "spherical_transformer",
+            {
+                "scale_factor": 2,
+                "embed_dim": 8,
+                "num_layers": 1,
+                "num_heads": 2,
+                "attention_mode": "neighborhood",
+            },
+        ),
+    ],
+)
+def test_setup_builds_the_processor_from_its_config(tmp_path, name, sizes, REPO_ROOT):
     payload = {
         "data": torch.randn(2, 4, N_LAT, N_LON, N_FIELDS),
         "constant_fields": torch.randn(2, N_LAT, N_LON, 2),
@@ -122,12 +171,10 @@ def test_setup_builds_the_processor_from_its_config(tmp_path, name, REPO_ROOT):
     for split in ("train", "valid", "test"):
         (tmp_path / split).mkdir()
         torch.save(payload, tmp_path / split / "data.pt")
-    processor_config = OmegaConf.load(
-        REPO_ROOT / "src/autocast/configs/processor" / f"{name}.yaml"
+    processor_config = OmegaConf.merge(
+        OmegaConf.load(REPO_ROOT / "src/autocast/configs/processor" / f"{name}.yaml"),
+        sizes,
     )
-    processor_config.scale_factor = 2
-    processor_config.embed_dim = 8
-    processor_config.num_layers = 2
     config = OmegaConf.create(
         {
             "datamodule": {
@@ -160,7 +207,7 @@ def test_setup_builds_the_processor_from_its_config(tmp_path, name, REPO_ROOT):
     model = setup_epd_model(config, stats, datamodule)
     batch = stats["example_batch"]
 
-    assert isinstance(model.processor, SFNOProcessor | LSNOProcessor)
+    assert isinstance(model.processor, SphericalProcessor)
     assert model(batch).shape == batch.output_fields.shape
     weights = torch_harmonics.as_grid(
         "legendre-gauss", nlat=N_LAT, nlon=N_LON
@@ -168,37 +215,6 @@ def test_setup_builds_the_processor_from_its_config(tmp_path, name, REPO_ROOT):
     assert model.val_metrics is not None
     for metric in model.val_metrics.values():
         torch.testing.assert_close(metric.quadrature_weights, weights / weights.sum())
-
-
-def test_spherical_unet_is_a_placeholder():
-    with pytest.raises(NotImplementedError, match="aiphys #251"):
-        SphericalUNetProcessor(
-            in_channels=3,
-            out_channels=3,
-            n_steps_input=1,
-            n_steps_output=1,
-            grid_type="legendre-gauss",
-            grid_shape=(N_LAT, N_LON),
-            embed_dims=(8, 16),
-            depths=(1, 1),
-        )
-
-
-def test_spherical_transformer_is_a_placeholder():
-    with pytest.raises(NotImplementedError, match="aiphys #251"):
-        SphericalTransformerProcessor(
-            in_channels=3,
-            out_channels=3,
-            n_steps_input=1,
-            n_steps_output=1,
-            grid_type="legendre-gauss",
-            grid_shape=(N_LAT, N_LON),
-            scale_factor=2,
-            embed_dim=8,
-            num_layers=2,
-            num_heads=2,
-            attention_mode="neighborhood",
-        )
 
 
 def test_spin_sfno_is_a_placeholder():

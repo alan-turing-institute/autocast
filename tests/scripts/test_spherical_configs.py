@@ -7,18 +7,45 @@ from omegaconf import OmegaConf
 from autocast.scripts.eval.encoder_processor_decoder import SPHERICAL_METRICS
 
 
-@pytest.mark.parametrize("name", ["sfno", "lsno"])
-def test_spherical_experiment_composes(REPO_ROOT, name):
-    sizes = ["model.processor.embed_dim=16"]
-    if name == "sfno":
-        sizes += ["model.processor.scale_factor=2", "model.processor.num_layers=2"]
+@pytest.mark.parametrize(
+    ("experiment", "processor", "sizes"),
+    [
+        (
+            "epd_sfno_spherical_crps",
+            "SFNOProcessor",
+            [
+                "model.processor.scale_factor=2",
+                "model.processor.embed_dim=16",
+                "model.processor.num_layers=2",
+            ],
+        ),
+        ("epd_lsno_spherical_crps", "LSNOProcessor", ["model.processor.embed_dim=16"]),
+        (
+            "epd_unet_spherical_crps",
+            "SphericalUNetProcessor",
+            ["model.processor.embed_dims=[8,16]", "model.processor.depths=[1,1]"],
+        ),
+        (
+            "epd_transformer_spherical_crps",
+            "SphericalTransformerProcessor",
+            [
+                "model.processor.scale_factor=2",
+                "model.processor.embed_dim=16",
+                "model.processor.num_layers=2",
+                "model.processor.num_heads=2",
+                "model.processor.attention_mode=neighborhood",
+            ],
+        ),
+    ],
+)
+def test_spherical_experiment_composes(REPO_ROOT, experiment, processor, sizes):
     with initialize_config_dir(
         version_base=None, config_dir=str(REPO_ROOT / "src/autocast/configs")
     ):
         cfg = compose(
             config_name="encoder_processor_decoder",
             overrides=[
-                f"experiment=epd_{name}_spherical_crps",
+                f"experiment={experiment}",
                 "loss@model.loss_func=spherical_fcn3_crps",
                 "model.loss_func.losses.0.loss.alpha=0.95",
                 "model.n_members=4",
@@ -31,9 +58,7 @@ def test_spherical_experiment_composes(REPO_ROOT, name):
     assert model.encoder._target_.endswith("SphericalIdentityEncoder")
     assert model.encoder.with_constant_fields
     assert model.decoder._target_.endswith("SphericalIdentityDecoder")
-    assert model.processor._target_ == (
-        f"autocast.processors.spherical.{name.upper()}Processor"
-    )
+    assert model.processor._target_ == f"autocast.processors.spherical.{processor}"
     assert model.input_noise_injector.n_channels == 8
     assert noise_source._target_.endswith("SphericalDiffusionSource")
     assert len(noise_source.kT) == 8
