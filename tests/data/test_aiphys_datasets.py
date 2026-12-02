@@ -26,7 +26,11 @@ from torch.utils.data import DataLoader
 from autocast.data.dataset import SpatioTemporalDataset
 from autocast.types import GridType, SphericalBatch, SphericalSample, collate_batches
 
-REPO = "datasets/alan-turing-aiphys/aiphys-datasets"
+# The .pt shards of ds1 are replaced by parquet on main; this revision still holds them.
+REPO = (
+    "datasets/alan-turing-aiphys/aiphys-datasets"
+    "@ac6a2399cadafad2a454bed779b7b1aa1959f343"
+)
 N_STEPS_INPUT, N_STEPS_OUTPUT, BATCH_SIZE = 1, 4, 4
 # The frames of the first BATCH_SIZE windows of a run.
 N_FRAMES = N_STEPS_INPUT + N_STEPS_OUTPUT + BATCH_SIZE - 1
