@@ -157,9 +157,12 @@ class TrajectoryConstantFields:
 class SpatioTemporalHFDataset(SpatioTemporalDataset):
     """SpatioTemporalDataset over parquet trajectories, one row per trajectory.
 
-    The rows come from a dataset repo, ``repo_id`` with ``config`` and ``split``, or
-    from ``parquet_path``, a path, a glob or a list of them, local or ``hf://``.
-    ``parquet_path`` excludes ``repo_id`` and ``config``. ``data`` takes the payload of
+    The rows come from the parquet files that ``config`` of the dataset repo
+    ``repo_id`` lists for ``split``, or from ``parquet_path``, a path, a glob or a list
+    of them, local or ``hf://``. ``parquet_path`` excludes ``repo_id`` and ``config``.
+    The files of a repo are read with the parquet builder whatever the format of the
+    repo's other configurations: ``datasets`` infers one builder per repo from its first
+    configuration, the video previews of aiphys-datasets. ``data`` takes the payload of
     ``to_preloaded_data`` instead, so rollout datasets reuse the loaded rows. Windows,
     trajectory selection, ``start_frame``, channels and normalisation work as in
     SpatioTemporalDataset, whose arguments are documented there.
@@ -221,15 +224,18 @@ class SpatioTemporalHFDataset(SpatioTemporalDataset):
             msg = "config selects a configuration of repo_id; parquet_path takes none."
             raise ValueError(msg)
         if data is None:
-            hf_dataset = (
-                datasets.load_dataset(repo_id, config, split=split, writer_batch_size=1)
-                if repo_id is not None
-                else datasets.load_dataset(
-                    "parquet",
-                    data_files=parquet_path,
-                    split="train",
-                    writer_batch_size=1,
-                )
+            if repo_id is not None:
+                builder = datasets.load_dataset_builder(repo_id, config)
+                data_files = builder.config.data_files
+                if data_files is None or split not in data_files:
+                    msg = (
+                        f"Configuration {builder.config.name!r} of {repo_id} has no "
+                        f"split {split!r}."
+                    )
+                    raise ValueError(msg)
+                parquet_path = list(data_files[split])
+            hf_dataset = datasets.load_dataset(
+                "parquet", data_files=parquet_path, split="train", writer_batch_size=1
             )
             if not isinstance(hf_dataset, datasets.Dataset):
                 msg = f"Expected a datasets.Dataset, got {type(hf_dataset).__name__}."

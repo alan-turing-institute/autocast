@@ -6,6 +6,8 @@ trajectory: fields (T, G, C) with the grid flattened, constant fields (G, C_cons
 constant scalars, grid type and grid shape.
 """
 
+from types import SimpleNamespace
+
 import datasets
 import pytest
 import torch
@@ -116,6 +118,39 @@ def test_items_equal_those_of_the_tensors(parquet_files, trajectories, options):
 
     assert dataset.grid_type == GridType.LEGENDRE_GAUSS
     assert_same_items(dataset, reference)
+
+
+@pytest.fixture
+def repo_with_validation_files(monkeypatch, parquet_files):
+    """Stand in for the card of a repo whose config lists the files as validation."""
+
+    def load_dataset_builder(repo_id, config):
+        assert (repo_id, config) == ("org/repo", "sample")
+        return SimpleNamespace(
+            config=SimpleNamespace(
+                name=config, data_files={"validation": parquet_files}
+            )
+        )
+
+    monkeypatch.setattr(datasets, "load_dataset_builder", load_dataset_builder)
+
+
+@pytest.mark.usefixtures("repo_with_validation_files")
+def test_a_repo_config_reads_the_parquet_files_of_its_split(trajectories):
+    reference = SpatioTemporalDataset(
+        data_path=None, data={**trajectories, "grid_type": "legendre-gauss"}
+    )
+    dataset = SpatioTemporalHFDataset(
+        repo_id="org/repo", config="sample", split="validation"
+    )
+
+    assert_same_items(dataset, reference)
+
+
+@pytest.mark.usefixtures("repo_with_validation_files")
+def test_a_split_missing_from_the_config_raises():
+    with pytest.raises(ValueError, match="has no split 'test'"):
+        SpatioTemporalHFDataset(repo_id="org/repo", config="sample", split="test")
 
 
 @pytest.mark.usefixtures("parquet_files")
