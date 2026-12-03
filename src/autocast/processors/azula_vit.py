@@ -66,6 +66,7 @@ class AzulaViTProcessor(Processor[EncodedBatch]):
         noise_source: SourceDistribution | None = None,
         graph_hops: int | None = None,
         graph_attention_backend: GraphAttentionBackend = "masked",
+        compile_vit: bool = False,
     ):
         super().__init__()
         self.n_spatial_dims = len(spatial_resolution)
@@ -152,6 +153,7 @@ class AzulaViTProcessor(Processor[EncodedBatch]):
             spatial_modulation=self.noise_mode == AdaLNNoiseMode.SPATIAL,
             graph_hops=graph_hops,
             graph_attention_backend=graph_attention_backend,
+            compile_vit=compile_vit,
         )
 
     def _noise_shape(self, x: Tensor) -> tuple[int, ...]:

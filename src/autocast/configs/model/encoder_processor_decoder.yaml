@@ -8,6 +8,9 @@ defaults:
   - _self_
 train_in_latent_space: true
 freeze_encoder_decoder: true
+# Opt in to lower-frequency training metrics; sampled metrics are not full
+# epoch estimates. Loss logging, validation metrics and the objective are unchanged.
+train_metrics_every_n_steps: 1
 # Decode cumulative residuals from the last clean observed state. Requires
 # train_in_latent_space=false and a loss on the reconstructed state fields.
 residual_prediction: false

@@ -5,3 +5,4 @@ defaults:
 
 loss_func:
   _target_: torch.nn.MSELoss
+train_metrics_every_n_steps: 1

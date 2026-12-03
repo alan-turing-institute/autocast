@@ -16,3 +16,4 @@ spatial: 2
 patch_size: 1
 dropout: 0.05
 ffn_factor: 4
+compile_vit: false

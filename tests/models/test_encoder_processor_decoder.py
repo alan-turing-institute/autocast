@@ -1,4 +1,6 @@
 import typing
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import lightning as L
 import pytest
@@ -10,6 +12,7 @@ from autocast.decoders.channels_last import ChannelsLast
 from autocast.decoders.identity import IdentityDecoder
 from autocast.encoders.identity import IdentityEncoder
 from autocast.encoders.permute_concat import PermuteConcat
+from autocast.metrics.deterministic import MSE
 from autocast.models.encoder_decoder import EncoderDecoder
 from autocast.models.encoder_processor_decoder import EncoderProcessorDecoder
 from autocast.processors.base import Processor
@@ -46,6 +49,33 @@ def test_on_load_checkpoint_removes_metadata_from_state_dict():
         typing.cast(EncoderProcessorDecoder, object()), checkpoint
     )
     assert "_metadata" not in checkpoint["state_dict"]
+
+
+def test_epd_training_metric_cadence_preserves_loss_logging(make_toy_batch, monkeypatch):
+    model = EncoderProcessorDecoder(
+        encoder_decoder=EncoderDecoder(
+            encoder=IdentityEncoder(in_channels=1),
+            decoder=IdentityDecoder(in_channels=1),
+        ),
+        processor=TinyProcessor(),
+        train_metrics=[MSE()],
+        train_metrics_every_n_steps=2,
+    )
+    batch = make_toy_batch()
+    loss = torch.tensor(2.0, requires_grad=True)
+    compute_loss = Mock(return_value=(loss, batch.output_fields))
+    logs, metrics = Mock(), Mock()
+    monkeypatch.setattr(model, "loss", compute_loss)
+    monkeypatch.setattr(model, "log", logs)
+    monkeypatch.setattr(model, "_update_and_log_metrics", metrics)
+    trainer = SimpleNamespace(global_step=0)
+    monkeypatch.setattr(model, "_trainer", trainer)
+    for step in range(6):
+        trainer.global_step = step
+        assert model.training_step(batch, step) is loss
+    assert compute_loss.call_count == 6
+    assert logs.call_count == 6
+    assert metrics.call_count == 3
 
 
 def test_on_load_checkpoint_handles_missing_state_dict_key():

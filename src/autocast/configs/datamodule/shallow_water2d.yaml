@@ -6,5 +6,6 @@ n_steps_output: 4
 stride: 1
 verbose: false
 use_normalization: false
+cache_normalized_training_data: false
 normalization_path: ${.data_path}/stats.yml
 num_workers: 0

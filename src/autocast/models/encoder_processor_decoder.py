@@ -29,6 +29,10 @@ class EncoderProcessorDecoder(
     ``residual_use_delta_stats`` selects dataset delta scaling; otherwise
     residuals use the input state's units. Outputs remain complete states.
     ``delta_norm`` optionally supplies increment statistics independently.
+
+    The optional training metric interval counts optimizer updates.
+    Subsampled training metrics are estimates on logged batches only; validation
+    and the training objective are not subsampled.
     """
 
     encoder_decoder: EncoderDecoder
@@ -57,9 +61,17 @@ class EncoderProcessorDecoder(
         residual_prediction: bool = False,
         residual_use_delta_stats: bool = True,
         delta_norm: ZScoreNormalization | RMSNormalization | None = None,
+        train_metrics_every_n_steps: int = 1,
         **kwargs: Any,
     ) -> None:
         super().__init__()
+        if (
+            type(train_metrics_every_n_steps) is not int
+            or train_metrics_every_n_steps < 1
+        ):
+            msg = "train_metrics_every_n_steps must be a positive integer."
+            raise ValueError(msg)
+        self.train_metrics_every_n_steps = train_metrics_every_n_steps
         if residual_prediction and isinstance(processor, ResidualFlowMatchingProcessor):
             msg = (
                 "ResidualFlowMatchingProcessor already reconstructs complete states "
@@ -211,7 +223,11 @@ class EncoderProcessorDecoder(
             batch_size=batch.input_fields.shape[0],
         )
         self._log_processor_diagnostics("train", batch.input_fields.shape[0])
-        if self.train_metrics is not None:
+        metrics_interval = getattr(self, "train_metrics_every_n_steps", 1)
+        if (
+            self.train_metrics is not None
+            and (self.global_step + 1) % metrics_interval == 0
+        ):
             if y_pred is None:
                 y_pred = self(batch)
             y_true = batch.output_fields

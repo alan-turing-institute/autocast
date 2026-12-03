@@ -167,6 +167,8 @@ class SpatioTemporalDataModule(LightningDataModule):
     count (first N), or a sequence of unique zero-based source trajectory indices.
     Selection precedes windowing and applies to both windowed and rollout loaders.
     All splits retain the supplied training normalization statistics.
+    Set ``cache_normalized_training_data`` to cache fixed-statistics normalized
+    training frames in RAM (one additional field tensor per rank).
     """
 
     def __init__(
@@ -194,6 +196,7 @@ class SpatioTemporalDataModule(LightningDataModule):
         start_frame: int = 0,
         valid_trajectories: int | Sequence[int] | None = None,
         test_trajectories: int | Sequence[int] | None = None,
+        cache_normalized_training_data: bool = False,
     ):
         super().__init__()
         self.verbose = verbose
@@ -234,6 +237,7 @@ class SpatioTemporalDataModule(LightningDataModule):
             normalization_type=normalization_type,
             normalization_path=normalization_path,
             normalization_stats=normalization_stats,
+            **({"cache_normalized": True} if cache_normalized_training_data else {}),
         )
 
         # # Compute normalization from training data if requested

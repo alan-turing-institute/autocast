@@ -50,6 +50,7 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         normalization_stats: dict | DictConfig | None = None,
         start_frame: int = 0,
         trajectories: int | Sequence[int] | None = None,
+        cache_normalized: bool = False,
     ):
         """Initialize the dataset.
 
@@ -84,6 +85,9 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
                 all available trajectories; a positive integer keeps the first N;
                 a sequence selects unique source indices in the supplied order.
                 Source indices survive preloaded reuse and trajectory statistics.
+            cache_normalized: Cache fixed-statistics normalized frames in memory.
+                Raw trajectory data and the normalizer remain available for reuse.
+                Treat returned cached fields as read-only; normal collation copies them.
         """
         self.dtype = dtype
         self.verbose = verbose
@@ -145,6 +149,18 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
             ]
             self.norm._precompute_flattened_stats()
 
+        self._normalization_cached = cache_normalized and self.norm is not None
+        if self._normalization_cached:
+            if type(self.norm) is ZScoreNormalization:
+                stats = (*self.norm.means.values(), *self.norm.stds.values())
+            elif type(self.norm) is RMSNormalization:
+                stats = tuple(self.norm.rmss.values())
+            else:
+                stats = None
+            if stats is None or any(value.numel() != 1 for value in stats):
+                msg = "cache_normalized requires scalar Z-score or RMS statistics."
+                raise ValueError(msg)
+
         if autoencoder_mode and full_trajectory_mode:
             msg = "autoencoder_mode and full_trajectory_mode cannot both be True."
             raise ValueError(msg)
@@ -199,9 +215,24 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
 
         # Create input-output pairs
         for traj_idx in range(self.n_trajectories):
+            trajectory = self.data[traj_idx]
+            if self._normalization_cached:
+                # Normalize unique frames, not overlapping windows. Keep self.data
+                # raw so to_preloaded_data() and rollout construction are unchanged.
+                assert self.norm is not None
+                names = self.norm.core_field_names + self.norm.core_constant_field_names
+                trajectory = trajectory.to(self.dtype)
+                if names:
+                    trajectory = torch.stack(
+                        [
+                            self.norm.normalize(trajectory[..., i], name)
+                            for i, name in enumerate(names)
+                        ],
+                        dim=-1,
+                    )
             # Create subtrajectories for this trajectory
             fields = (
-                self.data[traj_idx]
+                trajectory
                 .unfold(0, self.n_steps_input + self.n_steps_output, self.stride)
                 # [num_subtrajectories, T_in + T_out, W, H, C]
                 .permute(0, -1, 1, 2, 3)
@@ -220,10 +251,14 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
                 self.sample_trajectory_indices.append(self.trajectory_indices[traj_idx])
                 self.sample_window_indices.append(sub_idx)
                 self.all_input_fields.append(
-                    input_fields[sub_idx].to(self.dtype)
+                    input_fields[sub_idx]
+                    if self._normalization_cached
+                    else input_fields[sub_idx].to(self.dtype)
                 )  # [T_in, W, H, C]
                 self.all_output_fields.append(
-                    output_fields[sub_idx].to(self.dtype)
+                    output_fields[sub_idx]
+                    if self._normalization_cached
+                    else output_fields[sub_idx].to(self.dtype)
                 )  # [T_out, W, H, C]
 
                 # Handle constant scalars
@@ -399,7 +434,11 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         output_fields = (
             input_fields if self.autoencoder_mode else self.all_output_fields[idx]
         )
-        if self.use_normalization and self.norm is not None:
+        if (
+            self.use_normalization
+            and self.norm is not None
+            and not getattr(self, "_normalization_cached", False)
+        ):
             field_names = (
                 self.norm.core_field_names + self.norm.core_constant_field_names
             )

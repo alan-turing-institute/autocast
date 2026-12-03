@@ -1,7 +1,9 @@
 """Base class for temporal backbone architectures."""
 
 from abc import ABC, abstractmethod
+from functools import lru_cache
 
+import torch
 from azula.nn.embedding import SineEncoding
 from einops import rearrange
 from torch import nn
@@ -11,6 +13,19 @@ from autocast.nn.temporal_modules import (
     TemporalConvNet,
 )
 from autocast.types import Tensor, TensorBTSC
+
+
+def _vit_forward(vit: nn.Module, x: Tensor, mod: Tensor, cond: Tensor | None) -> Tensor:
+    return vit(x, mod=mod, cond=cond)
+
+
+@lru_cache(maxsize=1)
+def _compiled_vit_forward():
+    # Compile a function, not a wrapped/replaced module: state_dict, parameter
+    # identities, EMA deepcopy, and checkpoint serialization stay unchanged.
+    return torch.compile(
+        _vit_forward, mode="reduce-overhead", dynamic=False, fullgraph=True
+    )
 
 
 class TemporalBackboneBase(nn.Module, ABC):
@@ -356,7 +371,7 @@ class TemporalBackboneBase(nn.Module, ABC):
         )
 
         # Backbone forward: (B, T*C, W, H) -> (B, T*out_channels, W, H)
-        output = self.backbone(x=x_t_cf, mod=t_emb, cond=x_cond_cf)
+        output = self._call_backbone(x_t_cf, t_emb, x_cond_cf)
 
         # Convert back to channels-last format:
         # (B, T*self.out_channels, W, H) -> (B, T, W, H, self.out_channels)
@@ -366,3 +381,19 @@ class TemporalBackboneBase(nn.Module, ABC):
             t=self.n_steps_output,
             c=self.out_channels,
         )
+
+    def _call_backbone(self, x: Tensor, mod: Tensor, cond: Tensor | None) -> Tensor:
+        """Opt-in static-shape training compilation, with eager inference."""
+        if (
+            not getattr(self, "compile_vit", False)
+            or not self.training
+            or not torch.is_grad_enabled()
+        ):
+            return self.backbone(x=x, mod=mod, cond=cond)
+        if not getattr(self, "_vit_preflight_done", False):
+            # Use the first real training signature and normal autograd. No
+            # extra forward, RNG draws, or optimizer update during setup.
+            result = self.backbone(x=x, mod=mod, cond=cond)
+            self._vit_preflight_done = True
+            return result
+        return _compiled_vit_forward()(self.backbone, x, mod, cond)

@@ -35,6 +35,8 @@ class GradNormCallback(Callback):
     every_n_steps
         Compute before each multiple of this many optimizer updates.
         Uses the trainer's global step, including after resuming.
+    foreach
+        Batch supported dense CPU/CUDA norm reductions by device and dtype.
     """
 
     def __init__(
@@ -42,6 +44,7 @@ class GradNormCallback(Callback):
         norm_type: float = 2.0,
         log_per_param: bool = False,
         every_n_steps: int = 1,
+        foreach: bool = False,
     ) -> None:
         super().__init__()
         self.norm_type = float(norm_type)
@@ -57,6 +60,7 @@ class GradNormCallback(Callback):
             raise ValueError(msg)
         self.log_per_param = log_per_param
         self.every_n_steps = every_n_steps
+        self.foreach = foreach
 
     def on_before_optimizer_step(
         self,
@@ -71,13 +75,39 @@ class GradNormCallback(Callback):
             return
         norm_type = float(self.norm_type)
         prefix = f"grad_{norm_type}_norm"
-        norms = {
-            f"{prefix}/{name}": parameter.grad.detach().norm(norm_type)
+        grads = {
+            f"{prefix}/{name}": parameter.grad.detach()
             for name, parameter in pl_module.named_parameters()
             if parameter.grad is not None
         }
-        if not norms:
+        if not grads:
             return
+        if getattr(self, "foreach", False):
+            norms: dict[str, torch.Tensor] = {}
+            groups: dict[
+                tuple[torch.device, torch.dtype], list[tuple[str, torch.Tensor]]
+            ] = {}
+            for name, grad in grads.items():
+                if (
+                    grad.layout == torch.strided
+                    and grad.is_floating_point()
+                    and grad.device.type in {"cpu", "cuda"}
+                    and norm_type in {1.0, 2.0, float("inf")}
+                ):
+                    groups.setdefault((grad.device, grad.dtype), []).append(
+                        (name, grad)
+                    )
+                else:
+                    norms[name] = grad.norm(norm_type)
+            for group in groups.values():
+                names, tensors = zip(*group, strict=True)
+                norms.update(
+                    zip(names, torch._foreach_norm(tensors, norm_type), strict=True)
+                )
+            # Preserve ordering and mixed-device/dtype reduction.
+            norms = {name: norms[name] for name in grads}
+        else:
+            norms = {name: grad.norm(norm_type) for name, grad in grads.items()}
         device = next(iter(norms.values())).device
         # Tensor construction from scalars and Python max force CUDA host reads.
         values = torch.stack([norm.to(device) for norm in norms.values()])

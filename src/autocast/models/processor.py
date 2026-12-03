@@ -49,6 +49,7 @@ class ProcessorModel(
         noise_injector: NoiseInjector | None = None,
         norm: ZScoreNormalization | None = None,
         train_loss_log_every_n_steps: int = 1,
+        train_metrics_every_n_steps: int = 1,
         **kwargs: Any,
     ) -> None:
         super().__init__()
@@ -60,6 +61,13 @@ class ProcessorModel(
             msg = "train_loss_log_every_n_steps must be a positive integer."
             raise ValueError(msg)
         self.train_loss_log_every_n_steps = train_loss_log_every_n_steps
+        if (
+            type(train_metrics_every_n_steps) is not int
+            or train_metrics_every_n_steps < 1
+        ):
+            msg = "train_metrics_every_n_steps must be a positive integer."
+            raise ValueError(msg)
+        self.train_metrics_every_n_steps = train_metrics_every_n_steps
         self.processor = processor  # Register nn.Module parameters
         self.stride = stride
         # Honor an explicit None so processors that own their loss in
@@ -131,7 +139,11 @@ class ProcessorModel(
                 batch_size=batch.encoded_inputs.shape[0],
             )
         self._log_processor_diagnostics("train", batch.encoded_inputs.shape[0])
-        if self.train_metrics is not None:
+        metrics_interval = getattr(self, "train_metrics_every_n_steps", 1)
+        if (
+            self.train_metrics is not None
+            and (self.global_step + 1) % metrics_interval == 0
+        ):
             y_pred = self._predict_for_metrics(batch)
             y_true = batch.encoded_output_fields
             self._update_and_log_metrics(

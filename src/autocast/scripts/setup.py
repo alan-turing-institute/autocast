@@ -670,6 +670,9 @@ def setup_processor_model(
         "train_loss_log_every_n_steps": model_config.get(
             "train_loss_log_every_n_steps", 1
         ),
+        "train_metrics_every_n_steps": model_config.get(
+            "train_metrics_every_n_steps", 1
+        ),
     }
     _maybe_add_metric_overrides(kwargs, model_config)
     if is_ensemble:
@@ -831,6 +834,9 @@ def setup_epd_model(
         "residual_prediction": model_config.get("residual_prediction", False),
         "residual_use_delta_stats": model_config.get("residual_use_delta_stats", True),
         "delta_norm": delta_norm,
+        "train_metrics_every_n_steps": model_config.get(
+            "train_metrics_every_n_steps", 1
+        ),
     }
     _maybe_add_metric_overrides(kwargs, model_config)
     if is_ensemble:

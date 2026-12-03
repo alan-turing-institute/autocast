@@ -59,6 +59,7 @@ class SpatialViTBackbone(TemporalBackboneBase):
         spatial_modulation: bool = False,
         graph_hops: int | None = None,
         graph_attention_backend: GraphAttentionBackend = "masked",
+        compile_vit: bool = False,
     ):
         """Initialize the spatial ViT backbone.
 
@@ -101,6 +102,8 @@ class SpatialViTBackbone(TemporalBackboneBase):
             spatial_modulation: Whether AdaLN receives one vector per patch token.
             graph_hops: Optional maximum attention distance in periodic 2D grid hops.
             graph_attention_backend: How to evaluate attention over the graph.
+            compile_vit: Compile the inner ViT after a real eager training forward.
+                Validation/inference remain eager.
         """
         if window_size is not None:
             msg = (
@@ -130,6 +133,10 @@ class SpatialViTBackbone(TemporalBackboneBase):
         )
 
         self.patch_size = patch_size
+        self.compile_vit = compile_vit
+        if compile_vit and graph_hops is not None:
+            msg = "compile_vit currently supports dense spatial or spatiotemporal ViTs."
+            raise ValueError(msg)
 
         # Build ViT backbone
         self.vit = self._build_backbone(

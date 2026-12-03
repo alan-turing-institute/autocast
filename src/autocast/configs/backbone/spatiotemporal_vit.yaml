@@ -17,3 +17,4 @@ ffn_factor: 4
 qk_norm: true
 checkpointing: false
 use_precomputed_modulation: false
+compile_vit: false

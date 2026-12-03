@@ -19,17 +19,20 @@ class _LoggedModule(L.LightningModule):
         self.logged.update(dictionary)
 
 
-def test_grad_norm_callback_logs_pre_clip_norms_and_lr() -> None:
+@pytest.mark.parametrize("foreach", [False, True])
+def test_grad_norm_callback_logs_pre_clip_norms_and_lr(foreach: bool) -> None:
     module = _LoggedModule()
     module.weight.grad = torch.tensor([3.0, 4.0])
     module.bias.grad = torch.tensor([12.0])
     optimizer = torch.optim.SGD(module.parameters(), lr=0.125)
 
-    GradNormCallback().on_before_optimizer_step(
+    GradNormCallback(foreach=foreach).on_before_optimizer_step(
         trainer=Mock(spec=L.Trainer, global_step=0),
         pl_module=module,
         optimizer=optimizer,
     )
+    torch.testing.assert_close(module.weight.grad, torch.tensor([3.0, 4.0]))
+    torch.testing.assert_close(module.bias.grad, torch.tensor([12.0]))
     torch.nn.utils.clip_grad_norm_(module.parameters(), max_norm=1.0)
 
     assert torch.as_tensor(
@@ -79,13 +82,16 @@ def test_grad_norm_callback_logs_per_param_when_enabled() -> None:
 
 
 @pytest.mark.parametrize("norm_type", [0.5, 1.0, 2.0, 3.5, float("inf")])
-def test_grad_norm_callback_matches_concatenated_gradient(norm_type: float) -> None:
+@pytest.mark.parametrize("foreach", [False, True])
+def test_grad_norm_callback_matches_concatenated_gradient(
+    norm_type: float, foreach: bool
+) -> None:
     module = _LoggedModule()
     module.weight.grad = torch.tensor([-3.0, 4.0])
     module.bias.grad = torch.tensor([12.0])
     optimizer = torch.optim.SGD(module.parameters(), lr=0.125)
 
-    GradNormCallback(norm_type=norm_type).on_before_optimizer_step(
+    GradNormCallback(norm_type=norm_type, foreach=foreach).on_before_optimizer_step(
         trainer=Mock(spec=L.Trainer, global_step=0),
         pl_module=module,
         optimizer=optimizer,
@@ -155,7 +161,10 @@ def test_grad_norm_callback_rejects_invalid_norm(norm_type: float) -> None:
         GradNormCallback(norm_type=norm_type)
 
 
-def test_grad_norm_callback_promotes_mixed_dtypes_without_host_scalar_reads() -> None:
+@pytest.mark.parametrize("foreach", [False, True])
+def test_grad_norm_callback_promotes_mixed_dtypes_without_host_scalar_reads(
+    foreach: bool,
+) -> None:
     module = _LoggedModule()
     module.bias = torch.nn.Parameter(torch.zeros(1, dtype=torch.float64))
     module.weight.grad = torch.tensor([3.0, 4.0])
@@ -165,7 +174,7 @@ def test_grad_norm_callback_promotes_mixed_dtypes_without_host_scalar_reads() ->
     with torch.profiler.profile(
         activities=[torch.profiler.ProfilerActivity.CPU]
     ) as prof:
-        GradNormCallback().on_before_optimizer_step(
+        GradNormCallback(foreach=foreach).on_before_optimizer_step(
             trainer=Mock(spec=L.Trainer, global_step=0),
             pl_module=module,
             optimizer=optimizer,

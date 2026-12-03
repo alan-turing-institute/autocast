@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,26 @@ def _backbone(**overrides):
         "dropout": 0.0,
     }
     return SpatiotemporalViTBackbone(**(kwargs | overrides))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA compilation parity")
+def test_compiled_spatiotemporal_training_matches_eager():
+    eager = _backbone(patch_size=(1, 2, 2)).cuda().train()
+    compiled = deepcopy(eager)
+    compiled.compile_vit = True
+    x = torch.randn(2, 4, 4, 4, 2, device="cuda")
+    cond = torch.randn(2, 1, 4, 4, 2, device="cuda")
+    t = torch.ones(2, device="cuda")
+    for _ in range(3):
+        outputs = []
+        for model in (eager, compiled):
+            model.zero_grad(set_to_none=True)
+            y = model(x, t, cond)
+            y.square().mean().backward()
+            outputs.append(y.detach().clone())
+        torch.testing.assert_close(outputs[0], outputs[1], atol=1e-4, rtol=1e-4)
+        for a, b in zip(eager.parameters(), compiled.parameters(), strict=True):
+            torch.testing.assert_close(a.grad, b.grad, atol=1e-4, rtol=1e-4)
 
 
 def test_matches_pinned_lola_forward_and_gradient():

@@ -147,6 +147,7 @@ class SpatiotemporalViTBackbone(TemporalBackboneBase):
         rope: bool = True,
         rpb: bool = False,
         window_size: int | Sequence[int] | None = None,
+        compile_vit: bool = False,
     ) -> None:
         if not rope or rpb or window_size is not None:
             msg = "LOLA attention requires rope=True, rpb=False and window_size=None."
@@ -191,6 +192,7 @@ class SpatiotemporalViTBackbone(TemporalBackboneBase):
         if self.time_embedding is not None:
             self.time_embedding[0] = SineEncoding(mod_features, omega=1e3)
         self.conditioning = conditioning
+        self.compile_vit = compile_vit
         self.patch_size = tuple(patch_size)
         self.vit = self._build_backbone(
             channels=in_channels,
@@ -237,7 +239,7 @@ class SpatiotemporalViTBackbone(TemporalBackboneBase):
             x_t = torch.cat((cond, x_t), dim=1)
             cond = torch.zeros_like(x_t)
             cond[:, : self.n_steps_input] = 1
-        y = self.vit(
+        y = self._call_backbone(
             rearrange(x_t, "b t h w c -> b c t h w"),
             mod=t_emb,
             cond=rearrange(cond, "b t h w c -> b c t h w"),

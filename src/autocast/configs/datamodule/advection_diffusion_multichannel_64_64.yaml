@@ -6,6 +6,7 @@ n_steps_output: 4
 stride: 1
 verbose: false
 use_normalization: false
+cache_normalized_training_data: false
 normalization_stats:
   stats:
     # From train dataset: [1.2449e-01, -1.1992e-11, -2.7925e-12, -6.8906e-13]
