@@ -11,6 +11,7 @@ from autocast.types import (
     Sample,
     SphericalBatch,
     SphericalSample,
+    collate_batches,
 )
 
 SPHERE_GRIDS = [grid for grid in GridType if grid is not GridType.CARTESIAN]
@@ -91,6 +92,30 @@ def test_plain_batches_stay_plain(monkeypatch):
         assert type(result) is Batch
     for result in (encoded.to("cpu"), encoded.pin_memory(), encoded.repeat(2)):
         assert type(result) is EncodedBatch
+
+
+def test_collate_batches_uses_the_sample_hooks():
+    class CustomBatch(Batch):
+        pass
+
+    class CustomSample(Sample):
+        def collation_key(self):
+            return (CustomBatch,)
+
+        def make_batch(self, **fields):
+            return CustomBatch(**fields)
+
+    fields = {name: tensor[0] for name, tensor in _fields().items()}
+    sample = CustomSample(**fields, boundary_conditions=None)
+    batch = collate_batches([sample, sample])
+
+    assert type(batch) is CustomBatch
+    torch.testing.assert_close(
+        batch.input_fields, torch.stack([sample.input_fields, sample.input_fields])
+    )
+
+    with pytest.raises(ValueError, match="different grids or batch types"):
+        collate_batches([sample, Sample(**fields, boundary_conditions=None)])
 
 
 def test_spherical_types_are_not_the_cartesian_types():
