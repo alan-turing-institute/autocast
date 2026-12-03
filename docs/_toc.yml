@@ -62,6 +62,7 @@ chapters:
     sections:
     - file: reference/data/datamodule
     - file: reference/data/dataset
+    - file: reference/data/hf_dataset
     - file: reference/data/encoded_dataset
     - file: reference/data/metadata
   - file: reference/metrics/index
