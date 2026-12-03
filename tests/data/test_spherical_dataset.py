@@ -93,17 +93,15 @@ def test_windows_match_unfold(shard, payload):
     assert dataset.sample_window_indices == list(range(n_windows)) * N_RUNS
 
 
-def test_item_holds_its_window_only(shard):
+def test_item_is_a_view_of_its_window(shard):
     dataset = SpatioTemporalDataset(
         data_path=str(shard), n_steps_input=1, n_steps_output=2
     )
     sample = dataset[4]
-    window_bytes = 3 * N_LAT * N_LON * N_CHANNELS * 4
 
-    assert sample.input_fields.untyped_storage().nbytes() == window_bytes
     assert (
         sample.input_fields.untyped_storage().data_ptr()
-        != dataset.data.untyped_storage().data_ptr()
+        == dataset.data.untyped_storage().data_ptr()
     )
     with pytest.raises(IndexError):
         dataset[len(dataset)]

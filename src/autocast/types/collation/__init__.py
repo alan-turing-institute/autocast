@@ -5,38 +5,23 @@ import torch
 from autocast.types.batch import (
     AbstractBatch,
     AbstractSample,
-    Batch,
     EncodedBatch,
     EncodedSample,
-    SphericalBatch,
-    SphericalSample,
 )
 from autocast.types.types import Tensor
 
 
 def collate_batches(samples: Sequence[AbstractSample]) -> AbstractBatch:
-    """Stack a sequence of `Batch` instances along the batch dimension.
-
-    Samples on a grid on the sphere give a `SphericalBatch` on that grid. Samples on
-    grids that differ in name or shape, or spherical samples mixed with plain ones,
-    raise `ValueError`.
-    """
+    """Stack compatible samples and let the first sample construct the batch."""
     if len(samples) == 0:
         msg = "collate_batches expects at least one sample"
         raise ValueError(msg)
 
-    # The grid of each sample: its name and shape on the sphere, None for plain ones.
-    grids = {
-        (sample.grid_type, sample.grid_shape)
-        if isinstance(sample, SphericalSample)
-        else None
-        for sample in samples
-    }
-    if len(grids) > 1:
-        names = sorted(str(grid) for grid in grids)
-        msg = f"collate_batches got samples on different grids: {names}"
+    keys = {sample.collation_key() for sample in samples}
+    if len(keys) > 1:
+        names = sorted(str(key) for key in keys)
+        msg = f"collate_batches got samples on different grids or batch types: {names}"
         raise ValueError(msg)
-    (grid,) = grids
 
     def _stack_optional(getter: str) -> Tensor | None:
         values = [getattr(sample, getter) for sample in samples]
@@ -53,17 +38,7 @@ def collate_batches(samples: Sequence[AbstractSample]) -> AbstractBatch:
     constant_fields = _stack_optional("constant_fields")
     boundary_conditions = _stack_optional("boundary_conditions")
 
-    if grid is not None:
-        return SphericalBatch(
-            input_fields=input_fields,
-            output_fields=output_fields,
-            constant_scalars=constant_scalars,
-            constant_fields=constant_fields,
-            boundary_conditions=boundary_conditions,
-            grid_type=grid[0],
-            grid_shape=grid[1],
-        )
-    return Batch(
+    return samples[0].make_batch(
         input_fields=input_fields,
         output_fields=output_fields,
         constant_scalars=constant_scalars,

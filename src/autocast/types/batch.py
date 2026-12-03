@@ -1,3 +1,4 @@
+from collections.abc import Hashable
 from dataclasses import dataclass, field, replace
 from typing import Self, TypeVar
 
@@ -50,6 +51,28 @@ class AbstractSample:
     constant_fields: Tensor | None
     boundary_conditions: TensorS | None
 
+    def collation_key(self) -> Hashable:
+        """Identify the batch type and any metadata that must match across samples."""
+        return (Batch,)
+
+    def make_batch(
+        self,
+        *,
+        input_fields: Tensor,
+        output_fields: Tensor,
+        constant_scalars: TensorBC | None,
+        constant_fields: Tensor | None,
+        boundary_conditions: TensorS | None,
+    ) -> "AbstractBatch":
+        """Construct a batch from already-stacked sample fields."""
+        return Batch(
+            input_fields=input_fields,
+            output_fields=output_fields,
+            constant_scalars=constant_scalars,
+            constant_fields=constant_fields,
+            boundary_conditions=boundary_conditions,
+        )
+
 
 @dataclass
 class Sample(AbstractSample):
@@ -77,6 +100,28 @@ class SphericalSample(AbstractSample):
     def __post_init__(self) -> None:
         """Refuse the Cartesian grid."""
         _check_spherical(self.grid_type)
+
+    def collation_key(self) -> Hashable:
+        return (SphericalBatch, self.grid_type, self.grid_shape)
+
+    def make_batch(
+        self,
+        *,
+        input_fields: Tensor,
+        output_fields: Tensor,
+        constant_scalars: TensorBC | None,
+        constant_fields: Tensor | None,
+        boundary_conditions: TensorS | None,
+    ) -> "SphericalBatch":
+        return SphericalBatch(
+            input_fields=input_fields,
+            output_fields=output_fields,
+            constant_scalars=constant_scalars,
+            constant_fields=constant_fields,
+            boundary_conditions=boundary_conditions,
+            grid_type=self.grid_type,
+            grid_shape=self.grid_shape,
+        )
 
 
 @dataclass
@@ -278,6 +323,8 @@ class EncodedBatch(AbstractEncodedBatch):
     encoded_output_fields: TensorBNC
 
 
+# TODO: a shared encode_with_cond API for the Cartesian and spherical encoders
+# could simplify the encoders generally (follow-up PR).
 @dataclass
 class EncodedSphericalBatch(AbstractEncodedBatch):
     """An encoded batch whose fields still lie on the grid named by ``grid_type``.
