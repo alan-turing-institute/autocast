@@ -1,0 +1,15 @@
+# Dataset 1 of aiphys #221: Galewsky jets on the rotating sphere, h, u_phi and u_theta
+# on the 384 x 768 Gauss-Legendre grid, with the Coriolis parameter and the orography
+# as constant fields (Hugging Face alan-turing-aiphys/aiphys-datasets, ds1_galewsky).
+# SpatioTemporalDataModule reads one file per split, <data_path>/<split>/data.pt, so
+# link one shard per split there, e.g. ds1_galewsky/train/b16_0000.pt ->
+# <data_path>/train/data.pt. Loading across shards and normalisation statistics are
+# not set up yet, so the fields are not normalised. FCN3 trains on single steps.
+_target_: autocast.data.datamodule.SpatioTemporalDataModule
+data_path: "${oc.env:AUTOCAST_DATASETS,./datasets}/aiphys_swe/ds1_galewsky"
+batch_size: 1
+n_steps_input: 1
+n_steps_output: 1
+stride: 1
+verbose: false
+use_normalization: false

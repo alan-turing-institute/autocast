@@ -1,0 +1,4 @@
+# Identity decoder for spherical batches. out_channels is the number of output fields,
+# so the processor predicts them whatever channels the encoder appends.
+_target_: autocast.decoders.identity.SphericalIdentityDecoder
+out_channels: auto

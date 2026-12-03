@@ -1,0 +1,31 @@
+# @package _global_
+# SFNO of torch-harmonics (Bonev et al. 2023) on dataset 1 of aiphys #221, trained
+# as an ensemble with the FourCastNet 3 loss on the sphere.
+# The inputs are the fields, the 8 spherical diffusion noise channels of FCN3 and the
+# constant fields (Coriolis parameter, orography), and the metrics are quadratures of
+# the grid. Needs the spherical extra. Loss presets are chosen on the command line,
+# after the experiment, so the run selects the FCN3 loss and sets the CRPS alpha, the
+# ensemble size and the size of the network:
+#   loss@model.loss_func=spherical_fcn3_crps model.loss_func.losses.0.loss.alpha=...
+#   model.n_members=...
+#   model.processor.scale_factor=... model.processor.embed_dim=...
+#   model.processor.num_layers=...
+defaults:
+  - /flow_source@model.input_noise_injector.noise_source: spherical_diffusion
+  - override /datamodule: aiphys_swe_ds1_galewsky
+  - override /encoder@model.encoder: spherical_identity
+  - override /decoder@model.decoder: spherical_identity
+  - override /processor@model.processor: sfno
+  - override /input_noise_injector@model.input_noise_injector: concat
+  - override /eval: spherical
+  - _self_
+
+experiment_name: epd_sfno_spherical_crps
+
+model:
+  train_in_latent_space: false
+  n_members: ???
+  encoder:
+    with_constant_fields: true
+  input_noise_injector:
+    n_channels: 8

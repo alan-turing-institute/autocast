@@ -1,0 +1,14 @@
+# Placeholder (aiphys #251): DISCO convolutions of spin fields, with s2fft and s2ai in
+# JAX (WIP). Instantiating it raises NotImplementedError; the spins and sizes are set
+# once it exists.
+_target_: autocast.processors.spherical.SpinDISCOProcessor
+in_channels: auto
+out_channels: auto
+n_steps_input: auto
+n_steps_output: auto
+grid_type: auto
+grid_shape: auto
+spins: null
+embed_dim: null
+num_layers: null
+kernel_shape: null

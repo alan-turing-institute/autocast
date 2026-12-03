@@ -1,0 +1,36 @@
+# FourCastNet 3 loss on the sphere (Bonev et al. 2025, App. E.1, eqs. 48-51): the CRPS
+# at every grid point, averaged over the sphere with the quadrature of the grid, plus
+# 0.1 x the CRPS of every spherical harmonic coefficient. The weight 0.1 is the one of
+# NVIDIA/makani config/fourcastnet3.yaml (d239c91, L151-163). The spectral CRPS scores
+# the complex coefficients and so keeps the phase, where makani scores their modulus.
+# alpha is the fairness of both CRPS (0: the biased CRPS of the first pre-training
+# stage of FCN3, 1: the fair CRPS of its later stages), set per run on the first term
+# and read by the second. Needs the spherical extra, decoded fields and at least two
+# ensemble members.
+defaults:
+  - _reset_epd_loss
+  - _self_
+
+_target_: autocast.losses.WeightedSumLoss
+weights: [1.0, 0.1]
+losses:
+  - _target_: autocast.losses.spherical.QuadratureWeightedLoss
+    grid_type: auto
+    grid_shape: auto
+    loss:
+      _target_: autocast.losses.AlphaFairCRPSLoss
+      alpha: ???
+      reduction: none
+  - _target_: autocast.losses.TransformedLoss
+    requires_ambient_predictions: true
+    decomposition:
+      _target_: autocast.losses.spherical.SphericalHarmonicDecomposition
+      grid_type: auto
+      grid_shape: auto
+      lmax: null
+    score:
+      _target_: autocast.losses.spherical.ParsevalWeightedLoss
+      loss:
+        _target_: autocast.losses.CoefficientCRPSLoss
+        alpha: ${....0.loss.alpha}
+        reduction: none

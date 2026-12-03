@@ -1,0 +1,31 @@
+# Evaluation of encoder-processor-decoder models on a grid on the sphere. The metrics
+# are the ones that take the quadrature weights of the grid (SPHERICAL_METRICS of the
+# evaluation script); the planar power spectra, the multivariate scores and the 2-D
+# snapshots and videos of batch_indices do not apply.
+defaults:
+  - encoder_processor_decoder
+  - _self_
+
+# The snapshots and videos of batch_indices draw 2-D fields.
+batch_indices: []
+
+metrics:
+  - mse
+  - mae
+  - nmse
+  - nmae
+  - rmse
+  - nrmse
+  - vmse
+  - vrmse
+  - vmse_v2
+  - vrmse_v2
+  - linf
+  - crps
+  - fcrps
+  - afcrps
+  - spread
+  - skill
+  - ssr
+  - ssr_pooled
+  - winkler

@@ -1,5 +1,6 @@
 from abc import ABC
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 import lightning as L
@@ -80,12 +81,8 @@ class ProcessorModel(
         """Apply input noise if self.noise_injector is set."""
         if self.noise_injector is not None:
             noisy_input = self.noise_injector(batch.encoded_inputs)
-            batch = EncodedBatch(
-                encoded_inputs=noisy_input,
-                encoded_output_fields=batch.encoded_output_fields,
-                global_cond=batch.global_cond,
-                encoded_info=batch.encoded_info,
-            )
+            # replace keeps the type of the batch and, on the sphere, its grid.
+            batch = replace(batch, encoded_inputs=noisy_input)
         return batch
 
     def forward(self, x: TensorBNC, global_cond: Tensor | None) -> TensorBNC:
@@ -184,7 +181,8 @@ class ProcessorModel(
         return loss
 
     def _clone_batch(self, batch: EncodedBatch) -> EncodedBatch:
-        return EncodedBatch(
+        return replace(
+            batch,
             encoded_inputs=batch.encoded_inputs.clone(),
             encoded_output_fields=batch.encoded_output_fields.clone(),
             global_cond=(
@@ -235,11 +233,8 @@ class ProcessorModel(
             if batch.encoded_output_fields.shape[1] > stride
             else batch.encoded_output_fields[:, 0:0, ...]
         )
-        return EncodedBatch(
-            encoded_inputs=combined,
-            encoded_output_fields=next_outputs,
-            global_cond=batch.global_cond,
-            encoded_info=batch.encoded_info,
+        return replace(
+            batch, encoded_inputs=combined, encoded_output_fields=next_outputs
         )
 
 

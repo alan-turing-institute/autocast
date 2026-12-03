@@ -57,6 +57,11 @@ docs = [
 flows = [
     "zuko>=1.6.0",
 ]
+# Spherical processors, losses and noise. Grid descriptors are on torch-harmonics main
+# (unreleased v1.0 line); the commit is the one of the dependency metadata in tool.uv.
+spherical = [
+    "torch-harmonics @ git+https://github.com/NVIDIA/torch-harmonics.git@81cb327112e914ce8b2e7dfec32e0cf5c58c7853",
+]
 
 [project.scripts]
 autocast = "autocast.scripts.workflow:main"
@@ -146,6 +151,20 @@ torch = [
 torchvision = [
     { index = "pytorch-cu126", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
+
+# torch-harmonics compiles its extensions against the torch present when it is built, so
+# it is built with the torch of the project environment (match-runtime). match-runtime
+# needs static metadata, and torch-harmonics takes its version from git (setuptools-scm):
+# the pinned commit is 80 commits after the tag v0.9.3, which setuptools-scm names
+# 0.9.4.dev80+g81cb32711. Update the version with the pin.
+# https://docs.astral.sh/uv/concepts/projects/config/#augmenting-build-dependencies
+[tool.uv]
+dependency-metadata = [
+    { name = "torch-harmonics", version = "0.9.4.dev80+g81cb32711", requires-dist = ["torch>=2.9.0", "numpy>=1.22.4"], requires-python = ">=3.11" },
+]
+
+[tool.uv.extra-build-dependencies]
+torch-harmonics = [{ requirement = "torch", match-runtime = true }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

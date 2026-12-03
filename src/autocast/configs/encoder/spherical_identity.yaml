@@ -1,0 +1,6 @@
+# Identity encoder for spherical batches (fields (B, T, G, C) with the grid flattened).
+# With with_constant_fields, the constant fields (e.g. Coriolis and orography) follow the
+# input fields as channels in every input time step.
+_target_: autocast.encoders.identity.SphericalIdentityEncoder
+in_channels: auto
+with_constant_fields: false

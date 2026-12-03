@@ -1,0 +1,14 @@
+# Spherical Fourier neural operator of torch-harmonics (Bonev et al. 2023); needs the
+# spherical extra. The grid comes from the data. scale_factor, embed_dim and
+# num_layers are set per run.
+_target_: autocast.processors.spherical.SFNOProcessor
+in_channels: auto
+out_channels: auto
+n_steps_input: auto
+n_steps_output: auto
+grid_type: auto
+grid_shape: auto
+internal_grid_type: legendre-gauss
+scale_factor: ???
+embed_dim: ???
+num_layers: ???

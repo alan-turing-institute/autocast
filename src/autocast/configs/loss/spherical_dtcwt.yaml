@@ -1,0 +1,14 @@
+# Placeholder (aiphys #251): wavelet loss of Chappell et al. (2026, eqs. 1-5) with
+# dual-tree complex wavelets on the sphere. Instantiating it raises
+# NotImplementedError; the band score (power and coherence) comes with it.
+defaults:
+  - _reset_epd_loss
+  - _self_
+
+_target_: autocast.losses.TransformedLoss
+requires_ambient_predictions: true
+decomposition:
+  _target_: autocast.losses.spherical.SphericalDTCWTDecomposition
+  grid_type: auto
+  grid_shape: auto
+  n_levels: null

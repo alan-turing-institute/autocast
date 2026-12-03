@@ -5,6 +5,7 @@ from typing import Generic
 
 import torch
 from einops import rearrange
+from torch import nn
 from tqdm import tqdm
 
 from autocast.types import RolloutOutput, Tensor
@@ -59,6 +60,14 @@ class RolloutMixin(ABC, Generic[BatchT]):
 
             requiring that the stride equals n_steps_output.
         """
+        # Stateful noise sources, which keep their state across the steps of a
+        # rollout, restart at the start of each rollout.
+        if isinstance(self, nn.Module):
+            for module in self.modules():
+                reset_rollout_state = getattr(module, "reset_rollout_state", None)
+                if callable(reset_rollout_state):
+                    reset_rollout_state()
+
         pred_outs: list[Tensor] = []
         true_outs: list[Tensor] = []
         current_batch = self._clone_batch(batch)

@@ -1,0 +1,16 @@
+# Placeholder (aiphys #251): flow matching on the sphere, with the spherical backbone
+# conditioned on the flow time as vector field and the spherical diffusion noise as
+# source. Instantiating it raises NotImplementedError. The integrator settings are
+# set once it exists.
+defaults:
+  - /backbone@backbone: spherical_temporal
+  - /flow_source@source: spherical_diffusion
+  - _self_
+
+_target_: autocast.processors.spherical.SphericalFlowMatchingProcessor
+grid_type: auto
+grid_shape: auto
+flow_ode_steps: null
+n_steps_output: null
+n_channels_out: null
+integrator: null

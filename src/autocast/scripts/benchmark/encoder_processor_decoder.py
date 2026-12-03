@@ -23,7 +23,7 @@ from autocast.scripts.execution import (
 )
 from autocast.scripts.setup import setup_datamodule, setup_epd_model
 from autocast.scripts.utils import get_default_config_path
-from autocast.types.batch import Batch
+from autocast.types.batch import AbstractBatch
 
 log = logging.getLogger(__name__)
 
@@ -93,8 +93,8 @@ def run_benchmark(cfg: DictConfig, work_dir: Path | None = None) -> Path:  # noq
     model.eval()
 
     example_batch = stats.get("example_batch")
-    if not isinstance(example_batch, Batch):
-        msg = f"Expected Batch example for benchmarking, got {type(example_batch)}"
+    if not isinstance(example_batch, AbstractBatch):
+        msg = f"Expected a batch example for benchmarking, got {type(example_batch)}"
         raise TypeError(msg)
 
     batch_size = int(benchmark_cfg.get("batch_size", eval_cfg.get("batch_size", 1)))

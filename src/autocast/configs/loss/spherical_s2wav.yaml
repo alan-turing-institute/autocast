@@ -1,0 +1,16 @@
+# Placeholder (aiphys #251): power and coherence of the directional wavelets of s2wav
+# (Price et al. 2024) on the sphere. Instantiating it raises NotImplementedError; the
+# band score comes with it.
+defaults:
+  - _reset_epd_loss
+  - _self_
+
+_target_: autocast.losses.TransformedLoss
+requires_ambient_predictions: true
+decomposition:
+  _target_: autocast.losses.spherical.DirectionalWaveletDecomposition
+  grid_type: auto
+  grid_shape: auto
+  n_directions: null
+  lam: null
+  j_min: null

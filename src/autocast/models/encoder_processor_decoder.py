@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, Self
 
 import lightning as L
@@ -116,13 +117,8 @@ class EncoderProcessorDecoder(
             if self.residual_prediction:
                 inputs = inputs.clone()  # Protect rollout inputs from in-place noise.
             noisy_input = self.input_noise_injector(inputs)
-            batch = Batch(
-                input_fields=noisy_input,
-                output_fields=batch.output_fields,
-                constant_scalars=batch.constant_scalars,
-                constant_fields=batch.constant_fields,
-                boundary_conditions=batch.boundary_conditions,
-            )
+            # replace keeps the type of the batch and, on the sphere, its grid.
+            batch = replace(batch, input_fields=noisy_input)
         return batch
 
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
@@ -285,7 +281,8 @@ class EncoderProcessorDecoder(
         return loss
 
     def _clone_batch(self, batch: Batch) -> Batch:
-        return Batch(
+        return replace(
+            batch,
             input_fields=batch.input_fields.clone(),
             output_fields=batch.output_fields.clone(),
             constant_scalars=(
@@ -344,10 +341,4 @@ class EncoderProcessorDecoder(
             else batch.output_fields[:, 0:0, ...]  # Empty tensor with correct shape
         )
 
-        return Batch(
-            input_fields=combined,
-            output_fields=next_outputs,
-            constant_scalars=batch.constant_scalars,
-            constant_fields=batch.constant_fields,
-            boundary_conditions=batch.boundary_conditions,
-        )
+        return replace(batch, input_fields=combined, output_fields=next_outputs)

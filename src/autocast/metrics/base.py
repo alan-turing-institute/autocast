@@ -1,10 +1,11 @@
 import abc
 import dataclasses
 from abc import ABC
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Generic, TypeVar
 
 import torch
+from torch import nn
 from torchmetrics import Metric
 
 from autocast.types import TensorBSC, TensorBTC, TensorBTSC
@@ -163,12 +164,21 @@ class BaseMetric(Metric, Generic[TPred, TTrue], ABC):
     # such subclass re-deriving them and getting the ragged case wrong again.
     lead_axis_states: tuple[str, ...] = ("sum_score",)
 
+    # Per-class flag: whether the spatial reductions of the metric go through
+    # `spatial_mean`, `spatial_variance` and `spatial_std`, and so take the
+    # quadrature weights of a spherical grid (`weight_by_quadrature`). The flag
+    # travels with the class like `memory_intensive`. Metrics whose scores are
+    # not spatial means (planar spectra, multivariate scores) keep it False, so
+    # weighting them raises instead of being ignored.
+    supports_quadrature_weights: bool = False
+
     # Declared so the states read as tensors rather than as the
     # `Tensor | Module` union `nn.Module.__getattr__` returns. Annotation only:
     # `add_state` below is still what creates and registers them.
     sum_score: Tensor
     total_samples: Tensor
     lead_samples: Tensor
+    quadrature_weights: Tensor | None
 
     def __init__(
         self,
@@ -193,6 +203,66 @@ class BaseMetric(Metric, Generic[TPred, TTrue], ABC):
 
         # Internal flag to set shape of sum_score
         self._initialized = False
+
+        # Quadrature weights of a flattened spherical grid, normalised to sum to
+        # one, set by `weight_by_quadrature`. None reduces space with plain means.
+        # Not persistent, so checkpoints keep the same states.
+        self.register_buffer("quadrature_weights", None, persistent=False)
+
+    def weight_by_quadrature(self, quadrature_weights: Tensor) -> None:
+        """Weight the spatial reductions by the quadrature of a spherical grid.
+
+        Args:
+            quadrature_weights: Weight of every point of the grid flattened to G,
+                shape (G,), in the order of the flattened fields. The weights are
+                normalised to sum to one.
+        """
+        if not self.supports_quadrature_weights:
+            msg = f"{type(self).__name__} does not take quadrature weights."
+            raise ValueError(msg)
+        self.quadrature_weights = quadrature_weights / quadrature_weights.sum()
+
+    def spatial_mean(self, tensor: Tensor, dims: tuple[int, ...]) -> Tensor:
+        """Mean of ``tensor`` over the spatial axes ``dims``.
+
+        With quadrature weights, ``dims`` is the single axis of the flattened grid
+        and the mean is the quadrature of the sphere.
+        """
+        if self.quadrature_weights is None:
+            return torch.mean(tensor, dim=dims)
+        (grid_axis,) = dims
+        if tensor.shape[grid_axis] != self.quadrature_weights.numel():
+            msg = (
+                f"The grid axis has {tensor.shape[grid_axis]} points and the "
+                f"quadrature weights {self.quadrature_weights.numel()}."
+            )
+            raise ValueError(msg)
+        shape = [1] * tensor.ndim
+        shape[grid_axis] = -1
+        weights = self.quadrature_weights.reshape(shape).to(tensor.dtype)
+        return torch.sum(tensor * weights, dim=grid_axis)
+
+    def spatial_variance(self, tensor: Tensor, dims: tuple[int, ...]) -> Tensor:
+        """Variance of ``tensor`` over the spatial axes ``dims``.
+
+        Without quadrature weights, the unbiased ``torch.var``. With them, the
+        weighted population variance over the sphere.
+        """
+        if self.quadrature_weights is None:
+            return torch.var(tensor, dim=dims)
+        (grid_axis,) = dims
+        mean = self.spatial_mean(tensor, dims).unsqueeze(grid_axis)
+        return self.spatial_mean((tensor - mean) ** 2, dims)
+
+    def spatial_std(self, tensor: Tensor, dims: tuple[int, ...]) -> Tensor:
+        """Standard deviation of ``tensor`` over the spatial axes ``dims``.
+
+        Without quadrature weights, the unbiased ``torch.std``. With them, the
+        square root of ``spatial_variance``.
+        """
+        if self.quadrature_weights is None:
+            return torch.std(tensor, dim=dims)
+        return torch.sqrt(self.spatial_variance(tensor, dims))
 
     @abc.abstractmethod
     def _check_input(
@@ -396,3 +466,44 @@ class BaseMetric(Metric, Generic[TPred, TTrue], ABC):
     def _infer_n_spatial_dims(self, tensor: Tensor) -> int:
         """Infer number of spatial dimensions from tensor shape."""
         return tensor.ndim - 3  # Subtract B, T, C
+
+
+def weight_metrics_by_quadrature(module: nn.Module, quadrature_weights: Tensor) -> None:
+    """Weight every metric inside ``module`` by the quadrature of a spherical grid.
+
+    ``module`` is a model, a metric collection or a single metric. A metric that
+    does not take quadrature weights raises.
+
+    Args:
+        module: Module whose metrics are weighted, at any depth.
+        quadrature_weights: Weight of every point of the flattened grid, shape (G,).
+    """
+    for submodule in module.modules():
+        if isinstance(submodule, BaseMetric):
+            submodule.weight_by_quadrature(quadrature_weights)
+
+
+def weight_metrics_on_grid(
+    module: nn.Module, grid_type: str, grid_shape: Sequence[int]
+) -> None:
+    """Weight every metric inside ``module`` by the quadrature of a spherical grid.
+
+    The quadrature weights of the regular grid ``(nlat, nlon)`` come from
+    torch-harmonics (the spherical extra), in its ring-major order, which is the
+    order of the flattened fields. HEALPix grids, with ``grid_shape = (npix,)``, are
+    equal-area: plain means are already their quadrature, so nothing is weighted.
+    A module without metrics needs no weights, nor torch-harmonics.
+
+    Args:
+        module: Module whose metrics are weighted, at any depth.
+        grid_type: torch-harmonics name of the grid.
+        grid_shape: Shape of the grid.
+    """
+    has_metrics = any(isinstance(sub, BaseMetric) for sub in module.modules())
+    if len(grid_shape) != 2 or not has_metrics:
+        return
+    import torch_harmonics  # pyright: ignore[reportMissingImports]  # noqa: PLC0415
+
+    nlat, nlon = grid_shape
+    grid = torch_harmonics.as_grid(grid_type, nlat=nlat, nlon=nlon)
+    weight_metrics_by_quadrature(module, grid.quad_weights.float())

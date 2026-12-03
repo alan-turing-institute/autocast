@@ -9,7 +9,7 @@ import torch
 import yaml
 from hydra.utils import get_class, instantiate
 from lightning import LightningDataModule
-from omegaconf import DictConfig
+from omegaconf import DictConfig, ListConfig, OmegaConf
 from the_well.data.normalization import RMSNormalization, ZScoreNormalization
 from torch import nn
 from torch.utils.data import Dataset
@@ -17,6 +17,8 @@ from torch.utils.data import Dataset
 from autocast.data.dataset import TheWell
 from autocast.decoders.base import Decoder
 from autocast.encoders.base import Encoder, EncoderWithCond
+from autocast.encoders.identity import SphericalIdentityEncoder
+from autocast.metrics.base import weight_metrics_on_grid
 from autocast.models.autoencoder import AE, AELoss
 from autocast.models.encoder_decoder import EncoderDecoder
 from autocast.models.encoder_processor_decoder import EncoderProcessorDecoder
@@ -25,8 +27,13 @@ from autocast.models.encoder_processor_decoder_ensemble import (
 )
 from autocast.models.processor import ProcessorModel
 from autocast.models.processor_ensemble import ProcessorModelEnsemble
-from autocast.scripts.data import batch_to_device, build_datamodule
-from autocast.types.batch import Batch, EncodedBatch
+from autocast.scripts.data import build_datamodule
+from autocast.types.batch import (
+    AbstractBatch,
+    AbstractEncodedBatch,
+    EncodedSphericalBatch,
+    SphericalBatch,
+)
 
 log = logging.getLogger(__name__)
 
@@ -86,6 +93,38 @@ def _set_if_auto(cfg: DictConfig, key: str, value: Any) -> None:
         cfg[key] = value
 
 
+def set_grid_if_auto(
+    config: DictConfig | ListConfig, grid_type: str, grid_shape: list[int]
+) -> None:
+    """Set every ``grid_type`` and ``grid_shape`` left as auto in a config tree.
+
+    Spherical processors, losses and noise sources take the grid of the data. Their
+    configs write it as ``auto``, at any depth (a loss inside a ``WeightedSumLoss``,
+    a noise source inside a noise injector), and this function sets it to the grid
+    of the example batch. Missing values (``???``) and interpolations are skipped.
+    """
+    if isinstance(config, DictConfig):
+        _set_if_auto(config, "grid_type", grid_type)
+        _set_if_auto(config, "grid_shape", grid_shape)
+        children = [
+            config[key]
+            for key in config
+            if isinstance(key, str)
+            and not OmegaConf.is_missing(config, key)
+            and not OmegaConf.is_interpolation(config, key)
+        ]
+    else:
+        children = [
+            config[index]
+            for index in range(len(config))
+            if not OmegaConf.is_missing(config, index)
+            and not OmegaConf.is_interpolation(config, index)
+        ]
+    for child in children:
+        if isinstance(child, DictConfig | ListConfig):
+            set_grid_if_auto(child, grid_type, grid_shape)
+
+
 def _get_module_device(module: nn.Module) -> torch.device | None:
     """Return a module's device from its first parameter or buffer.
 
@@ -113,7 +152,7 @@ def _resolve_module_device(*modules: nn.Module) -> torch.device:
 
 def _infer_latent_spatial_resolution(
     encoded_example: torch.Tensor,
-    encoder: EncoderWithCond,
+    encoder: EncoderWithCond | SphericalIdentityEncoder,
 ) -> tuple[int, ...]:
     """Infer latent spatial resolution from encoder output layout.
 
@@ -153,7 +192,7 @@ def _infer_latent_spatial_resolution(
 
 
 def _resolve_processor_temporal_steps(
-    encoder: EncoderWithCond,
+    encoder: EncoderWithCond | SphericalIdentityEncoder,
     *,
     n_steps_input: int,
     n_steps_output: int,
@@ -285,7 +324,7 @@ def setup_datamodule(
 
     log.info("Inferred data shapes from %s split", split_name)
 
-    if isinstance(batch, Batch):
+    if isinstance(batch, AbstractBatch):
         train_inputs = batch.input_fields
         train_outputs = batch.output_fields
         n_constant_scalars = (
@@ -296,7 +335,7 @@ def setup_datamodule(
         n_constant_field_channels = (
             batch.constant_fields.shape[-1] if batch.constant_fields is not None else 0
         )
-    elif isinstance(batch, EncodedBatch):
+    elif isinstance(batch, AbstractEncodedBatch):
         train_inputs = batch.encoded_inputs
         train_outputs = batch.encoded_output_fields
         n_constant_scalars = None
@@ -350,7 +389,7 @@ def _apply_eval_chunk_size(module: nn.Module, config: DictConfig) -> None:
 
 def setup_autoencoder_components(
     config: DictConfig, stats: dict, extra_input_channels: int = 0
-) -> tuple[EncoderWithCond, Decoder]:
+) -> tuple[EncoderWithCond | SphericalIdentityEncoder, Decoder]:
     """Build or load the autoencoder (Encoder and Decoder)."""
     model_config = config.get("model", {})
     encoder_config = model_config.get("encoder")
@@ -380,6 +419,9 @@ def setup_autoencoder_components(
         # includes `with_constants` - this is currently `PermuteConcat`
         if encoder_config.get("with_constants") and input_channels is not None:
             input_channels += stats.get("n_constant_scalars", 0)
+            input_channels += stats.get("n_constant_field_channels", 0)
+        # SphericalIdentityEncoder appends the constant fields only.
+        if encoder_config.get("with_constant_fields") and input_channels is not None:
             input_channels += stats.get("n_constant_field_channels", 0)
         encoder_config["in_channels"] = input_channels
 
@@ -476,7 +518,9 @@ def setup_autoencoder_model(
     optimizer_config = _get_optimizer_config(config)
     norm = getattr(_get_available_dataset(datamodule), "norm", None)
     model = AE(
-        encoder=encoder,
+        # AE is typed for EncoderWithCond. The spherical identity encoder has the
+        # same encode_with_cond interface.
+        encoder=encoder,  # pyright: ignore[reportArgumentType]
         decoder=decoder,
         loss_func=loss,
         optimizer_config=optimizer_config,
@@ -485,7 +529,7 @@ def setup_autoencoder_model(
     return model
 
 
-def _get_latent_channels(encoder: Encoder) -> int:
+def _get_latent_channels(encoder: Encoder | SphericalIdentityEncoder) -> int:
     """Get latent channel count from encoder.
 
     All encoders must set latent_channels in their __init__.
@@ -636,9 +680,13 @@ def setup_processor_model(
             "evaluation do not have a physical persistence baseline."
         )
         raise ValueError(msg)
+    example_batch = stats["example_batch"]
+    if isinstance(example_batch, EncodedSphericalBatch):
+        set_grid_if_auto(
+            model_config, example_batch.grid_type.value, list(example_batch.grid_shape)
+        )
     noise_injector, extra_input_channels = _resolve_input_noise_injector(model_config)
 
-    example_batch = stats["example_batch"]
     global_cond_channels = None
     if hasattr(example_batch, "global_cond") and example_batch.global_cond is not None:
         global_cond_channels = example_batch.global_cond.shape[-1]
@@ -675,7 +723,12 @@ def setup_processor_model(
     if is_ensemble:
         kwargs["n_members"] = model_config.get("n_members")
 
-    return cls(**kwargs)
+    model = cls(**kwargs)
+    if isinstance(example_batch, EncodedSphericalBatch):
+        weight_metrics_on_grid(
+            model, example_batch.grid_type.value, example_batch.grid_shape
+        )
+    return model
 
 
 def _load_residual_delta_normalizer(
@@ -703,13 +756,18 @@ def _load_residual_delta_normalizer(
     return ZScoreNormalization(delta_stats["stats"], field_names, [])
 
 
-def setup_epd_model(
+def setup_epd_model(  # noqa: PLR0915
     config: DictConfig,
     stats: dict,
     datamodule: LightningDataModule,
 ) -> EncoderProcessorDecoder | EncoderProcessorDecoderEnsemble:
     """Orchestrate the creation of the full Encoder-Processor-Decoder model."""
     model_config = config.get("model", {})
+    example_batch = stats["example_batch"]
+    if isinstance(example_batch, SphericalBatch):
+        set_grid_if_auto(
+            model_config, example_batch.grid_type.value, list(example_batch.grid_shape)
+        )
     noise_injector, extra_input_channels = _resolve_input_noise_injector(model_config)
 
     encoder, decoder = setup_autoencoder_components(
@@ -734,14 +792,14 @@ def setup_epd_model(
     log.info("Latent channel in count: %s", latent_channels)
     log.info("Latent channel out count: %s", latent_channels_out)
 
-    example_batch = stats["example_batch"]
-    if isinstance(example_batch, Batch):
+    if isinstance(example_batch, AbstractBatch):
         module_device = _resolve_module_device(encoder, decoder)
-        example_batch = batch_to_device(example_batch, module_device)
+        example_batch = example_batch.to(module_device)
 
     global_cond_channels = None
     if hasattr(encoder, "encode_cond"):
-        cond = encoder.encode_cond(example_batch)
+        # The encoder and the example batch come from the same grid.
+        cond = encoder.encode_cond(example_batch)  # pyright: ignore[reportArgumentType]
         if cond is not None:
             global_cond_channels = cond.shape[-1]
     log.info(
@@ -766,7 +824,9 @@ def setup_epd_model(
     steps_in = stats["n_steps_input"]
     steps_out = stats["n_steps_output"]
     with torch.no_grad():
-        encoded_example, _ = encoder.encode_with_cond(example_batch)
+        encoded_example, _ = encoder.encode_with_cond(
+            example_batch  # pyright: ignore[reportArgumentType]
+        )
     latent_spatial_resolution = _infer_latent_spatial_resolution(
         encoded_example, encoder
     )
@@ -815,8 +875,10 @@ def setup_epd_model(
     ):
         delta_norm = _load_residual_delta_normalizer(delta_stats_path, dataset)
     kwargs = {
+        # EncoderDecoder is typed for EncoderWithCond. It also holds the spherical
+        # identity encoder, which has the same encode_with_cond interface.
         "encoder_decoder": EncoderDecoder(
-            encoder,
+            encoder,  # pyright: ignore[reportArgumentType]
             decoder,
             optimizer_config=optimizer_config,
         ),
@@ -836,7 +898,12 @@ def setup_epd_model(
     if is_ensemble:
         kwargs["n_members"] = model_config.get("n_members")
 
-    return cls(**kwargs)
+    model = cls(**kwargs)
+    if isinstance(example_batch, SphericalBatch):
+        weight_metrics_on_grid(
+            model, example_batch.grid_type.value, example_batch.grid_shape
+        )
+    return model
 
 
 def _resolve_input_noise_injector(model_config: DictConfig) -> tuple[Any | None, int]:

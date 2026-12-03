@@ -7,6 +7,7 @@ import os
 import random
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
 from types import MethodType
@@ -49,6 +50,7 @@ from autocast.metrics import (
     PowerSpectrumRMSEMid,
     PowerSpectrumRMSETail,
 )
+from autocast.metrics.base import weight_metrics_on_grid
 from autocast.metrics.collection_coverage import MultiCollectionCoverage
 from autocast.metrics.coverage import (
     MultiCoverage,
@@ -105,7 +107,13 @@ from autocast.scripts.setup import (
 from autocast.scripts.training import apply_float32_matmul_precision
 from autocast.scripts.utils import get_default_config_path
 from autocast.types import RolloutOutput, TensorBTSC, TensorBTSCM
-from autocast.types.batch import Batch, EncodedBatch
+from autocast.types.batch import (
+    AbstractBatch,
+    AbstractEncodedBatch,
+    Batch,
+    EncodedBatch,
+    SphericalBatch,
+)
 from autocast.utils import plot_spatiotemporal_snapshots, plot_spatiotemporal_video
 from autocast.utils.plots import (
     compute_metrics_from_dataloader,
@@ -244,6 +252,17 @@ MEMORY_INTENSIVE_METRICS = frozenset(
     for registry in (AVAILABLE_METRICS, AVAILABLE_METRICS_ENSEMBLE)
     for name, cls in registry.items()
     if _registry_class_flag(cls, "memory_intensive", False)
+)
+
+# Names resolving to a metric class that takes the quadrature weights of a grid on
+# the sphere (`autocast.metrics.base.BaseMetric.supports_quadrature_weights`): the
+# metrics a spherical evaluation computes. Derived from the class attribute, as
+# `MEMORY_INTENSIVE_METRICS` above.
+SPHERICAL_METRICS = frozenset(
+    name
+    for registry in (AVAILABLE_METRICS, AVAILABLE_METRICS_ENSEMBLE)
+    for name, cls in registry.items()
+    if _registry_class_flag(cls, "supports_quadrature_weights", False)
 )
 
 # Names resolving to a metric class with `min_window_steps > 1` (temporal-
@@ -638,7 +657,7 @@ def _crop_rollout_batch_start(batch: Any, rollout_start: int) -> Any:
         return batch
 
     start = int(rollout_start)
-    if isinstance(batch, Batch):
+    if isinstance(batch, AbstractBatch):
         n_steps_input = int(batch.input_fields.shape[1])
         trajectory = torch.cat([batch.input_fields, batch.output_fields], dim=1)
         input_start = max(0, start - n_steps_input + 1)
@@ -650,15 +669,14 @@ def _crop_rollout_batch_start(batch: Any, rollout_start: int) -> Any:
                 f"n_steps_input={n_steps_input}."
             )
             raise ValueError(msg)
-        return Batch(
+        # replace keeps the type of the batch and, on the sphere, its grid.
+        return replace(
+            batch,
             input_fields=trajectory[:, input_start:target_start, ...],
             output_fields=trajectory[:, target_start:, ...],
-            constant_scalars=batch.constant_scalars,
-            constant_fields=batch.constant_fields,
-            boundary_conditions=batch.boundary_conditions,
         )
 
-    if isinstance(batch, EncodedBatch):
+    if isinstance(batch, AbstractEncodedBatch):
         n_steps_input = int(batch.encoded_inputs.shape[1])
         trajectory = torch.cat(
             [batch.encoded_inputs, batch.encoded_output_fields],
@@ -673,11 +691,10 @@ def _crop_rollout_batch_start(batch: Any, rollout_start: int) -> Any:
                 f"n_steps_input={n_steps_input}."
             )
             raise ValueError(msg)
-        return EncodedBatch(
+        return replace(
+            batch,
             encoded_inputs=trajectory[:, input_start:target_start, ...],
             encoded_output_fields=trajectory[:, target_start:, ...],
-            global_cond=batch.global_cond,
-            encoded_info=batch.encoded_info,
         )
 
     return batch
@@ -1751,6 +1768,15 @@ def _build_member_average_metric_factory(
     return _factory
 
 
+def build_weighted_metric(
+    metric_factory: Callable[[], Metric], grid_type: str, grid_shape: Sequence[int]
+) -> Metric:
+    """Build a metric whose spatial means are quadratures of a grid on the sphere."""
+    metric = metric_factory()
+    weight_metrics_on_grid(metric, grid_type, grid_shape)
+    return metric
+
+
 def _deterministic_member_metric_name(name: str, member_index: int) -> str:
     return f"{name}_member_{member_index}"
 
@@ -2189,7 +2215,7 @@ def _collect_benchmark_rows(
         benchmark_n_warmup = int(benchmark_cfg.get("n_warmup", 5))
         benchmark_n_benchmark = int(benchmark_cfg.get("n_benchmark", 50))
         example_batch = stats.get("example_batch")
-        if isinstance(example_batch, Batch):
+        if isinstance(example_batch, AbstractBatch):
             log.info(
                 (
                     "Running inference benchmark "
@@ -2244,7 +2270,7 @@ def _collect_benchmark_rows(
             or stats["n_steps_output"]
         )
         rb_example_batch = stats.get("example_batch")
-        if isinstance(rb_example_batch, Batch):
+        if isinstance(rb_example_batch, AbstractBatch):
             log.info(
                 (
                     "Running rollout benchmark "
@@ -3308,7 +3334,7 @@ def run_evaluation(cfg: DictConfig, work_dir: Path | None = None) -> None:  # no
     # once the resolved eval path comes back as `ambient_epd`.
     if (
         processor_only
-        and isinstance(stats.get("example_batch"), Batch)
+        and isinstance(stats.get("example_batch"), AbstractBatch)
         and not cfg.get("autoencoder_checkpoint")
         and cfg.get("model", {}).get("encoder") is not None
         and cfg.get("model", {}).get("decoder") is not None
@@ -3470,6 +3496,29 @@ def run_evaluation(cfg: DictConfig, work_dir: Path | None = None) -> None:  # no
     # Get eval parameters from config
     metrics_list = eval_cfg.get("metrics", DEFAULT_EVAL_METRICS)
     batch_indices = eval_cfg.get("batch_indices", [])
+
+    # On a grid on the sphere the metrics are quadratures of the grid, so only the
+    # metrics that take quadrature weights apply, and the 2-D snapshots and videos
+    # of batch_indices do not.
+    example_spherical_batch = stats.get("example_batch")
+    sphere_grid = (
+        (example_spherical_batch.grid_type.value, example_spherical_batch.grid_shape)
+        if isinstance(example_spherical_batch, SphericalBatch)
+        else None
+    )
+    if sphere_grid is not None:
+        planar_metrics = [
+            name for name in metrics_list if name not in SPHERICAL_METRICS
+        ]
+        if planar_metrics:
+            msg = (
+                f"Metrics {planar_metrics} do not take the quadrature weights of the "
+                f"sphere; use metrics from {sorted(SPHERICAL_METRICS)}."
+            )
+            raise ValueError(msg)
+        if batch_indices:
+            msg = "eval.batch_indices renders 2-D fields, not fields on the sphere."
+            raise ValueError(msg)
 
     # Get number of ensemble members from config if available
     n_members = cfg.get("model", {}).get("n_members", 1)
@@ -3634,6 +3683,12 @@ def run_evaluation(cfg: DictConfig, work_dir: Path | None = None) -> None:  # no
                 )
 
             test_metric_fns["coverage"] = coverage_factory
+
+        if sphere_grid is not None:
+            test_metric_fns = {
+                name: functools.partial(build_weighted_metric, factory, *sphere_grid)
+                for name, factory in test_metric_fns.items()
+            }
 
         log.info("Computing test metrics: %s", list(test_metric_fns.keys()))
 
@@ -4012,6 +4067,20 @@ def run_evaluation(cfg: DictConfig, work_dir: Path | None = None) -> None:  # no
                             )
                         )
 
+            if sphere_grid is not None:
+                rollout_metric_fns = {
+                    name: functools.partial(
+                        build_weighted_metric, factory, *sphere_grid
+                    )
+                    for name, factory in rollout_metric_fns.items()
+                }
+                per_timestep_metric_fns = {
+                    name: functools.partial(
+                        build_weighted_metric, factory, *sphere_grid
+                    )
+                    for name, factory in per_timestep_metric_fns.items()
+                }
+
             def _write_rollout_metric_outputs(  # noqa: PLR0915
                 *,
                 rollout_predict: Callable[[Any], Any],
@@ -4249,6 +4318,14 @@ def run_evaluation(cfg: DictConfig, work_dir: Path | None = None) -> None:  # no
                         **(
                             {"evaluation_sampling_seed": explicit_rollout_seed}
                             if explicit_rollout_seed is not None
+                            else {}
+                        ),
+                        **(
+                            {
+                                "grid_type": sphere_grid[0],
+                                "grid_shape": list(sphere_grid[1]),
+                            }
+                            if sphere_grid is not None
                             else {}
                         ),
                     },

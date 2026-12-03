@@ -1,0 +1,19 @@
+# Gaussian random fields on the sphere from a diffusion process, the noise inputs of
+# FourCastNet 3: 8 channels with the length scales kT of NVIDIA/makani
+# config/fourcastnet3.yaml (d239c91, L165-175), sigma 1 and lambda 1. The grid comes
+# from the data. Needs the spherical extra.
+_target_: autocast.nn.noise.spherical.SphericalDiffusionSource
+grid_type: auto
+grid_shape: auto
+kT:
+  - 3.0806e-5
+  - 1.2322e-4
+  - 4.9289e-4
+  - 1.9716e-3
+  - 7.8862e-3
+  - 3.1545e-2
+  - 1.2618e-1
+  - 5.0472e-1
+sigma: 1.0
+lambd: 1.0
+lmax: null

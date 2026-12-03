@@ -1,0 +1,18 @@
+# Transformer of torch-harmonics with global or neighbourhood attention on the sphere
+# (Bonev et al. 2025b). Needs the spherical extra. The grid comes from the data.
+# scale_factor, embed_dim, num_layers, num_heads and attention_mode are set per run.
+# The other arguments keep the defaults of torch-harmonics, among them the spectral
+# positional embedding.
+_target_: autocast.processors.spherical.SphericalTransformerProcessor
+in_channels: auto
+out_channels: auto
+n_steps_input: auto
+n_steps_output: auto
+grid_type: auto
+grid_shape: auto
+internal_grid_type: legendre-gauss
+scale_factor: ???
+embed_dim: ???
+num_layers: ???
+num_heads: ???
+attention_mode: ???

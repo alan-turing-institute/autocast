@@ -1,0 +1,13 @@
+# Placeholder (aiphys #251): multi-scale CRPS of Lang et al. (2025, eq. 2) on the
+# sphere. Instantiating it raises NotImplementedError; the bands and alpha are set
+# once it exists.
+defaults:
+  - _reset_epd_loss
+  - _self_
+
+_target_: autocast.losses.spherical.MultiScaleCRPSLoss
+grid_type: auto
+grid_shape: auto
+smoothing_scales: null
+band_weights: null
+alpha: null
