@@ -29,7 +29,7 @@ the channel names or the source of a run, are ignored by the loader.
 follows this layout: `fields` of shape $(241, 294912, 3)$ (the height $h$ and
 the two wind components on the $384 \times 768$ Gauss-Legendre grid),
 `constant_fields` of shape $(294912, 2)$ (the Coriolis parameter $f$ and the
-topography $h_s$), the scalar parameters of the run, and one row group per
+orography $h_s$), the scalar parameters of the run, and one row group per
 trajectory.
 
 A file in this format can be written with `datasets`:
