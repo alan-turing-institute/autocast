@@ -1,0 +1,24 @@
+# ds1_galewsky of aiphys-datasets: parquet trajectories, one row per trajectory,
+# loaded with SpatioTemporalHFDataModule from the Hugging Face Hub cache.
+# Sample (one parquet file per split): `datamodule.config=ds1_galewsky_sample`
+# Local folder with train/, valid/ and test/ parquet files instead of the Hub:
+# `datamodule.repo_id=null datamodule.config=null datamodule.data_path=/path/to/ds1_galewsky`
+_target_: autocast.data.hf_dataset.SpatioTemporalHFDataModule
+repo_id: alan-turing-aiphys/aiphys-datasets
+config: ds1_galewsky
+data_path: null
+
+# Temporal configuration
+n_steps_input: 1
+n_steps_output: 4
+stride: 1
+
+# DataLoader configuration
+batch_size: 16
+num_workers: 0
+
+# Normalization: off until ds1 has a statistics file
+use_normalization: false
+
+# Mode configuration - can be overridden in autoencoder.yaml
+autoencoder_mode: false

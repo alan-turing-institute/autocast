@@ -4,19 +4,24 @@ A row holds one trajectory: ``fields`` (T, G, C) with the grid flattened to G,
 ``grid_type``, ``grid_shape``, which restores G to the grid, and optionally
 ``constant_fields`` (G, C_const) and ``constant_scalars`` (S,). The rows load with
 ``datasets.load_dataset`` into a memory-mapped Arrow table, and an item reads only the
-frames of its window from that table.
+frames of its window from that table. ``SpatioTemporalHFDataModule`` builds the splits
+and loaders of such trajectories, as TheWellDataModule does for The Well.
 """
 
 import math
+import os
 from collections.abc import Callable, Sequence
 
 import datasets
 import pyarrow as pa
 import torch
+from lightning.pytorch import LightningDataModule
 from omegaconf import DictConfig
 from the_well.data.normalization import RMSNormalization, ZScoreNormalization
+from torch.utils.data import DataLoader
 
 from autocast.data.dataset import SpatioTemporalDataset, _parse_grid_type
+from autocast.types import collate_batches
 
 
 def row_items(dataset: datasets.Dataset, column: str, row: int) -> pa.Array:
@@ -346,3 +351,177 @@ class SpatioTemporalHFDataset(SpatioTemporalDataset):
         self._applied_start_frame = data.get("_applied_start_frame", 0)
         self._preloaded_trajectory_indices = data.get("_trajectory_indices")
         self.grid_type = _parse_grid_type(data.get("grid_type"))
+
+
+class SpatioTemporalHFDataModule(LightningDataModule):
+    """DataModule over parquet trajectories, from a dataset repo or a local folder.
+
+    The splits are ``train``, ``validation`` and ``test`` of ``config`` of the dataset
+    repo ``repo_id``, or the parquet files in the ``train``, ``valid`` and ``test``
+    folders of ``data_path``. ``data_path`` excludes ``repo_id`` and ``config``. As in
+    TheWellDataModule, the rollout datasets hold whole trajectories: those of the
+    training split for validation and those of the test split for testing.
+    """
+
+    def __init__(
+        self,
+        repo_id: str | None = None,
+        config: str | None = None,
+        data_path: str | None = None,
+        n_steps_input: int = 1,
+        n_steps_output: int = 1,
+        stride: int = 1,
+        batch_size: int = 4,
+        use_normalization: bool = False,
+        normalization_type: Callable[..., ZScoreNormalization | RMSNormalization]
+        | None = ZScoreNormalization,
+        autoencoder_mode: bool = False,
+        num_workers: int | None = None,  # Auto-detect if None
+        normalization_path: str | None = None,
+    ):
+        super().__init__()
+        if (repo_id is None) == (data_path is None):
+            msg = "Pass exactly one of repo_id and data_path."
+            raise ValueError(msg)
+        if config is not None and repo_id is None:
+            msg = "config selects a configuration of repo_id; data_path takes none."
+            raise ValueError(msg)
+        self.batch_size = batch_size
+        self.autoencoder_mode = autoencoder_mode
+        # Auto-detect num_workers based on available CPUs, capped at 8
+        self.num_workers = (
+            num_workers if num_workers is not None else min(os.cpu_count() or 1, 8)
+        )
+        train_files = None if data_path is None else f"{data_path}/train/*.parquet"
+        valid_files = None if data_path is None else f"{data_path}/valid/*.parquet"
+        test_files = None if data_path is None else f"{data_path}/test/*.parquet"
+
+        self.train_dataset = SpatioTemporalHFDataset(
+            repo_id=repo_id,
+            config=config,
+            split="train",
+            parquet_path=train_files,
+            n_steps_input=n_steps_input,
+            n_steps_output=n_steps_output,
+            stride=stride,
+            use_normalization=use_normalization,
+            normalization_type=normalization_type,
+            normalization_path=normalization_path,
+            autoencoder_mode=autoencoder_mode,
+        )
+        self.val_dataset = SpatioTemporalHFDataset(
+            repo_id=repo_id,
+            config=config,
+            split="validation",
+            parquet_path=valid_files,
+            n_steps_input=n_steps_input,
+            n_steps_output=n_steps_output,
+            stride=stride,
+            use_normalization=use_normalization,
+            normalization_type=normalization_type,
+            normalization_path=normalization_path,
+            autoencoder_mode=autoencoder_mode,
+        )
+        self.test_dataset = SpatioTemporalHFDataset(
+            repo_id=repo_id,
+            config=config,
+            split="test",
+            parquet_path=test_files,
+            n_steps_input=n_steps_input,
+            n_steps_output=n_steps_output,
+            stride=stride,
+            use_normalization=use_normalization,
+            normalization_type=normalization_type,
+            normalization_path=normalization_path,
+            autoencoder_mode=autoencoder_mode,
+        )
+
+        if not autoencoder_mode:
+            self.rollout_val_dataset = SpatioTemporalHFDataset(
+                repo_id=repo_id,
+                config=config,
+                split="train",
+                parquet_path=train_files,
+                n_steps_input=n_steps_input,
+                n_steps_output=n_steps_output,
+                stride=stride,
+                use_normalization=use_normalization,
+                normalization_type=normalization_type,
+                normalization_path=normalization_path,
+                full_trajectory_mode=True,
+            )
+            self.rollout_test_dataset = SpatioTemporalHFDataset(
+                repo_id=repo_id,
+                config=config,
+                split="test",
+                parquet_path=test_files,
+                n_steps_input=n_steps_input,
+                n_steps_output=n_steps_output,
+                stride=stride,
+                use_normalization=use_normalization,
+                normalization_type=normalization_type,
+                normalization_path=normalization_path,
+                full_trajectory_mode=True,
+            )
+
+    def train_dataloader(self) -> DataLoader:
+        """DataLoader for training."""
+        return DataLoader(
+            self.train_dataset,
+            batch_size=self.batch_size,
+            shuffle=True,
+            num_workers=self.num_workers,
+            collate_fn=collate_batches,
+        )
+
+    def val_dataloader(self) -> DataLoader:
+        """DataLoader for validation."""
+        return DataLoader(
+            self.val_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            collate_fn=collate_batches,
+        )
+
+    def test_dataloader(self) -> DataLoader:
+        """DataLoader for testing."""
+        return DataLoader(
+            self.test_dataset,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            collate_fn=collate_batches,
+        )
+
+    def rollout_val_dataloader(self, batch_size: int | None = None) -> DataLoader:
+        """DataLoader for full trajectory rollouts on validation data."""
+        if self.autoencoder_mode:
+            msg = (
+                "Rollout dataloaders not available when autoencoder_mode="
+                f"{self.autoencoder_mode}"
+            )
+            raise RuntimeError(msg)
+        return DataLoader(
+            self.rollout_val_dataset,
+            batch_size=batch_size or self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            collate_fn=collate_batches,
+        )
+
+    def rollout_test_dataloader(self, batch_size: int | None = None) -> DataLoader:
+        """DataLoader for full trajectory rollouts on test data."""
+        if self.autoencoder_mode:
+            msg = (
+                "Rollout dataloaders not available when autoencoder_mode="
+                f"{self.autoencoder_mode}"
+            )
+            raise RuntimeError(msg)
+        return DataLoader(
+            self.rollout_test_dataset,
+            batch_size=batch_size or self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+            collate_fn=collate_batches,
+        )

@@ -6,15 +6,18 @@ trajectory: fields (T, G, C) with the grid flattened, constant fields (G, C_cons
 constant scalars, grid type and grid shape.
 """
 
+import shutil
 from types import SimpleNamespace
 
 import datasets
 import pytest
 import torch
+from hydra import compose, initialize_config_dir
 from torch.utils.data import DataLoader
 
 from autocast.data.dataset import SpatioTemporalDataset
-from autocast.data.hf_dataset import SpatioTemporalHFDataset
+from autocast.data.hf_dataset import SpatioTemporalHFDataModule, SpatioTemporalHFDataset
+from autocast.scripts.data import build_datamodule
 from autocast.types import GridType, SphericalBatch, SphericalSample, collate_batches
 
 GRID_SHAPE = (4, 8)
@@ -221,3 +224,150 @@ def test_batches_are_spherical(parquet_files):
 def test_sources_are_exclusive(sources, message):
     with pytest.raises(ValueError, match=message):
         SpatioTemporalHFDataset(**sources)
+
+
+@pytest.fixture
+def split_folders(tmp_path, parquet_files):
+    """Split folders of the two files: train holds rows 0-2, valid 3-4, test 0-4."""
+    root = tmp_path / "ds1"
+    for split, files in (
+        ("train", parquet_files[:1]),
+        ("valid", parquet_files[1:]),
+        ("test", parquet_files),
+    ):
+        (root / split).mkdir(parents=True)
+        for file in files:
+            shutil.copy(file, root / split)
+    return root
+
+
+@pytest.mark.parametrize(
+    ("dataset_name", "rows", "full_trajectory_mode"),
+    [
+        ("train_dataset", slice(0, 3), False),
+        ("val_dataset", slice(3, 5), False),
+        ("test_dataset", slice(0, 5), False),
+        ("rollout_val_dataset", slice(0, 3), True),
+        ("rollout_test_dataset", slice(0, 5), True),
+    ],
+)
+def test_each_dataset_of_the_datamodule_reads_its_split(
+    split_folders, trajectories, dataset_name, rows, full_trajectory_mode
+):
+    datamodule = SpatioTemporalHFDataModule(
+        data_path=str(split_folders),
+        n_steps_input=2,
+        n_steps_output=3,
+        stride=2,
+        num_workers=0,
+    )
+    reference = SpatioTemporalDataset(
+        data_path=None,
+        data={
+            **{name: tensor[rows] for name, tensor in trajectories.items()},
+            "grid_type": "legendre-gauss",
+        },
+        n_steps_input=2,
+        n_steps_output=3,
+        stride=2,
+        full_trajectory_mode=full_trajectory_mode,
+    )
+
+    assert_same_items(getattr(datamodule, dataset_name), reference)
+
+
+@pytest.mark.parametrize(
+    ("loader_name", "n_output_frames"),
+    [
+        ("train_dataloader", 2),
+        ("val_dataloader", 2),
+        ("test_dataloader", 2),
+        ("rollout_val_dataloader", N_FRAMES - 1),
+        ("rollout_test_dataloader", N_FRAMES - 1),
+    ],
+)
+def test_the_datamodule_loaders_give_spherical_batches(
+    split_folders, loader_name, n_output_frames
+):
+    datamodule = SpatioTemporalHFDataModule(
+        data_path=str(split_folders), n_steps_output=2, batch_size=2, num_workers=0
+    )
+    batch = next(iter(getattr(datamodule, loader_name)()))
+
+    assert type(batch) is SphericalBatch
+    assert batch.input_fields.shape == (2, 1, N_POINTS, N_CHANNELS)
+    assert batch.output_fields.shape == (2, n_output_frames, N_POINTS, N_CHANNELS)
+    assert batch.grid_shape == GRID_SHAPE
+
+
+def test_the_datamodule_reads_the_validation_split_of_a_repo(
+    monkeypatch, split_folders, trajectories
+):
+    files = {
+        split: sorted(str(path) for path in (split_folders / folder).iterdir())
+        for split, folder in (
+            ("train", "train"),
+            ("validation", "valid"),
+            ("test", "test"),
+        )
+    }
+
+    def load_dataset_builder(repo_id, config):
+        assert (repo_id, config) == ("org/repo", "sample")
+        return SimpleNamespace(config=SimpleNamespace(name=config, data_files=files))
+
+    monkeypatch.setattr(datasets, "load_dataset_builder", load_dataset_builder)
+    datamodule = SpatioTemporalHFDataModule(
+        repo_id="org/repo", config="sample", num_workers=0
+    )
+    reference = SpatioTemporalDataset(
+        data_path=None,
+        data={
+            **{name: tensor[3:] for name, tensor in trajectories.items()},
+            "grid_type": "legendre-gauss",
+        },
+    )
+
+    assert_same_items(datamodule.val_dataset, reference)
+
+
+def test_autoencoder_mode_has_no_rollout_loaders(split_folders):
+    datamodule = SpatioTemporalHFDataModule(
+        data_path=str(split_folders), autoencoder_mode=True, num_workers=0
+    )
+    batch = next(iter(datamodule.train_dataloader()))
+
+    torch.testing.assert_close(batch.output_fields, batch.input_fields)
+    with pytest.raises(RuntimeError, match="autoencoder_mode"):
+        datamodule.rollout_test_dataloader()
+
+
+@pytest.mark.parametrize(
+    ("sources", "message"),
+    [
+        ({}, "exactly one"),
+        ({"repo_id": "org/repo", "data_path": "ds1"}, "exactly one"),
+        ({"data_path": "ds1", "config": "sample"}, "config selects"),
+    ],
+)
+def test_the_datamodule_sources_are_exclusive(sources, message):
+    with pytest.raises(ValueError, match=message):
+        SpatioTemporalHFDataModule(**sources)
+
+
+def test_the_cli_builds_the_datamodule_from_its_config(REPO_ROOT, split_folders):
+    config_dir = str(REPO_ROOT / "src" / "autocast" / "configs")
+    with initialize_config_dir(version_base=None, config_dir=config_dir):
+        cfg = compose(
+            config_name="encoder_processor_decoder",
+            overrides=["datamodule=ds1_galewsky"],
+        )
+    cfg.datamodule.repo_id = None
+    cfg.datamodule.config = None
+    cfg.datamodule.data_path = str(split_folders)
+
+    datamodule = build_datamodule(cfg)
+    batch = next(iter(datamodule.test_dataloader()))
+
+    assert type(datamodule) is SpatioTemporalHFDataModule
+    assert batch.output_fields.shape[1:] == (4, N_POINTS, N_CHANNELS)
