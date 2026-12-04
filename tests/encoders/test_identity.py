@@ -13,6 +13,7 @@ def test_identity():
     encoded_batch = encoder.encode_batch(batch)
     assert torch.allclose(encoded_batch.encoded_inputs, batch.input_fields)
     assert torch.allclose(encoded_batch.encoded_output_fields, batch.output_fields)
+    assert encoded_batch.global_cond is batch.constant_scalars
 
 
 def test_identity_on_a_plain_batch_gives_a_plain_encoded_batch():
@@ -37,6 +38,7 @@ def test_spherical_identity_keeps_the_grid_of_a_spherical_batch():
     assert encoded.grid_type is GridType.LEGENDRE_GAUSS
     assert encoded.grid_shape == (4, 8)
     assert encoded.global_cond is batch.constant_scalars
+    assert encoded.encoded_output_fields.data_ptr() != batch.output_fields.data_ptr()
     assert torch.equal(decoder.decode(encoded.encoded_inputs), batch.input_fields)
     assert torch.equal(
         decoder.decode(encoded.encoded_output_fields), batch.output_fields

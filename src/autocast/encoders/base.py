@@ -1,21 +1,23 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import replace
+from math import prod
 from typing import Generic, TypeVar
 
 import torch
 from torch import nn
 
-from autocast.types import Batch, EncodedBatch, TensorBNC
-from autocast.types.types import Tensor
+from autocast.types import Batch, EncodedBatch, EncodedSphericalBatch, SphericalBatch
+from autocast.types.batch import AbstractBatch
+from autocast.types.types import Tensor, TensorBC, TensorBNC, TensorBTGC
 
-# Generic batch type variables
 BatchT = TypeVar("BatchT")
 BatchTEncoded = TypeVar("BatchTEncoded")
+AbstractBatchT = TypeVar("AbstractBatchT", bound=AbstractBatch)
 
 
 class GenericEncoder(nn.Module, ABC, Generic[BatchT, BatchTEncoded]):
-    """Base encoder interface."""
+    """Base encoder interface with no assumptions about the batch layout."""
 
     # Optional batch-chunking knob for the heavy forward pass. Concrete
     # encoders opt in by calling ``self._chunked_apply(fn, x)`` around the
@@ -46,87 +48,60 @@ class GenericEncoder(nn.Module, ABC, Generic[BatchT, BatchTEncoded]):
         """Optionally transform a batch before encoding.
 
         Subclasses can override to implement pre-encoding steps that still
-        return a fully-populated `Batch` instance. Default is identity.
+        return a fully populated batch of the same type. Default is identity.
         """
         return batch
 
     @abstractmethod
     def encode(self, batch: BatchT) -> TensorBNC | tuple[TensorBNC, Tensor | None]:
-        """Encode the input tensor into the latent space.
+        """Return the batched latent tensor or a (latent, conditioning) pair."""
 
-        Args:
-            batch: Input batch to be encoded.
+    def encode_cond(self, batch: BatchT) -> Tensor | None:  # noqa: ARG002
+        """Return optional global conditioning. The default is no conditioning."""
+        return None
 
-        Returns:
-            Encoded tensor in the latent space with shape (B, *, C_latent) or a tuple of
-                (encoded tensor, optional conditioning tensor of shape (B, D)).
+    def encode_with_cond(self, batch: BatchT) -> tuple[TensorBNC, Tensor | None]:
+        """Use conditioning supplied by `encode`, including an explicit `None`.
+
+        If `encode` returns just the latent, obtain conditioning from `encode_cond`.
         """
+        encoded = self.encode(batch)
+        if isinstance(encoded, tuple):
+            return encoded
+        return encoded, self.encode_cond(batch)
 
     @abstractmethod
     def encode_batch(
         self, batch: BatchT, encoded_info: dict | None = None
     ) -> BatchTEncoded:
-        """Encode a full BatchT into a BatchTEncoded.
-
-        Args:
-            batch: Input batch to be encoded.
-            encoded_info: Optional dictionary of additional encoded
-                information to include.
-
-        Returns:
-            Encoded batch containing encoded inputs and original output fields.
-        """
+        """Encode a batch with any metadata supported by the subclass."""
 
     def forward(self, batch: BatchT) -> TensorBNC | tuple[TensorBNC, Tensor | None]:
         return self.encode(batch)
 
 
-class _Encoder(GenericEncoder[Batch, EncodedBatch]):
-    def encode_batch(
-        self, batch: Batch, encoded_info: dict | None = None
-    ) -> EncodedBatch:
-        """Encode a full Batch into an EncodedBatch.
-
-        By default, encodes both input_fields and output_fields identically.
-        Subclasses can override to implement different encoding strategies.
-
-        Args:
-            batch: Input batch to be encoded.
-            encoded_info: Optional dictionary of additional encoded information.
-
-        Returns:
-            Encoded batch containing encoded inputs and original output fields.
-        """
-        encoded = self.encode(batch)
-
-        def _process_encoded(
-            encoded: TensorBNC | tuple[TensorBNC, Tensor | None],
-        ) -> tuple[TensorBNC, Tensor | None]:
-            return (
-                (encoded[0], encoded[1])
-                if isinstance(encoded, tuple)
-                else (encoded, None)
-            )
-
-        encoded_inputs, global_cond = _process_encoded(encoded)
-
-        # Assign output fields to inputs to be encoded identically in this default impl
-        # Create a new batch with output fields as input fields to prevent mutation
-        output_batch = replace(batch, input_fields=batch.output_fields.clone())
-
-        encoded_outputs, _ = _process_encoded(self.encode(output_batch))
-
-        # Return encoded batch
-        return EncodedBatch(
-            encoded_inputs=encoded_inputs,
-            encoded_output_fields=encoded_outputs,
-            global_cond=global_cond,
-            encoded_info=encoded_info or {},
-        )
+def _encode_field_conditioning(batch: AbstractBatch) -> TensorBC | None:
+    scalars = batch.constant_scalars
+    if batch.boundary_conditions is None:
+        return scalars
+    boundary = batch.boundary_conditions.flatten(start_dim=1)
+    return boundary if scalars is None else torch.cat([scalars, boundary], dim=1)
 
 
-class Encoder(_Encoder):
-    """Base encoder."""
+def _encode_batch_fields(
+    encoder: GenericEncoder[AbstractBatchT, BatchTEncoded], batch: AbstractBatchT
+) -> tuple[Tensor, Tensor, Tensor | None]:
+    encoded_inputs, global_cond = encoder.encode_with_cond(batch)
+    # Apply the same encoder to the targets without aliasing the raw targets.
+    output_batch = replace(batch, input_fields=batch.output_fields.clone())
+    encoded_outputs = encoder.encode(output_batch)
+    if isinstance(encoded_outputs, tuple):
+        encoded_outputs = encoded_outputs[0]
+    return encoded_inputs, encoded_outputs, global_cond
+
+
+class Encoder(GenericEncoder[Batch, EncodedBatch]):
+    """Base encoder for Cartesian batches."""
 
     encoder_model: nn.Module
     channel_axis: int
@@ -135,66 +110,15 @@ class Encoder(_Encoder):
 
     @abstractmethod
     def encode(self, batch: Batch) -> TensorBNC:
-        """Encode the input tensor into the latent space.
-
-        Args:
-            batch: Input batch to be encoded.
-
-        Returns:
-            Encoded tensor in the latent space with shape (B, *, C_latent).
-        """
-
-
-class EncoderWithCond(Encoder):
-    """Encoder that returns encoded tensor and optional conditioning."""
-
-    def encode_cond(self, batch: Batch) -> Tensor | None:
-        """Encode global conditioning tensor from the batch.
-
-        Default implementation flattens constant scalars and boundary conditions.
-        """
-        global_cond = None
-        if batch.constant_scalars is not None:
-            global_cond = batch.constant_scalars
-        if batch.boundary_conditions is not None:
-            bc = batch.boundary_conditions
-            bc = bc.flatten(start_dim=1)
-            if global_cond is None:
-                global_cond = bc
-            else:
-                global_cond = torch.cat([global_cond, bc], dim=1)
-
-        return global_cond
+        """Encode the input fields into the latent space."""
 
     def encode_with_cond(self, batch: Batch) -> tuple[TensorBNC, Tensor | None]:
-        """Encode the input tensor into the latent space.
-
-        Args:
-            batch: Input batch to be encoded.
-
-        Returns:
-            Encoded tensor in the latent space with shape (B, *, C_latent) with optional
-                conditioning tensor of shape (B, D).
-        """
-        return (self.encode(batch), self.encode_cond(batch))
+        return super().encode_with_cond(batch)
 
     def encode_batch(
-        self, batch: Batch, encoded_info: dict | None = None
+        self, batch: Batch, encoded_info: dict[str, Tensor] | None = None
     ) -> EncodedBatch:
-        """Encode a full Batch into an EncodedBatch with conditioning.
-
-        Overrides base implementation to ensure encode_with_cond is used to capture
-        any provided global conditioning variables.
-        """
-        encoded_inputs, global_cond = self.encode_with_cond(batch)
-
-        # Create a new batch with output fields as input fields to prevent mutation
-        output_batch = replace(batch, input_fields=batch.output_fields.clone())
-
-        encoded_outputs = self.encode(output_batch)
-        if isinstance(encoded_outputs, tuple):
-            encoded_outputs = encoded_outputs[0]
-
+        encoded_inputs, encoded_outputs, global_cond = _encode_batch_fields(self, batch)
         return EncodedBatch(
             encoded_inputs=encoded_inputs,
             encoded_output_fields=encoded_outputs,
@@ -202,5 +126,64 @@ class EncoderWithCond(Encoder):
             encoded_info=encoded_info or {},
         )
 
+
+class EncoderWithCond(Encoder):
+    """Cartesian encoder with default field conditioning and a tuple `forward`."""
+
+    def encode_cond(self, batch: Batch) -> Tensor | None:
+        return _encode_field_conditioning(batch)
+
     def forward(self, batch: Batch) -> TensorBNC | tuple[TensorBNC, Tensor | None]:
         return self.encode_with_cond(batch)
+
+
+class SphericalEncoder(GenericEncoder[SphericalBatch, EncodedSphericalBatch]):
+    """Base encoder for spherical batches with channels-last latents.
+
+    By default, encoded fields stay on the input grid and have shape (B, T, G, C).
+    Encoders that change the grid must override `encode_batch` to provide the
+    new grid metadata.
+    """
+
+    channel_axis: int = -1
+
+    @abstractmethod
+    def encode(
+        self, batch: SphericalBatch
+    ) -> TensorBTGC | tuple[TensorBTGC, Tensor | None]:
+        """Encode the spherical fields into channels-last latents."""
+
+    def encode_with_cond(
+        self, batch: SphericalBatch
+    ) -> tuple[TensorBTGC, Tensor | None]:
+        return super().encode_with_cond(batch)
+
+    def forward(
+        self, batch: SphericalBatch
+    ) -> TensorBTGC | tuple[TensorBTGC, Tensor | None]:
+        return self.encode(batch)
+
+    def encode_cond(self, batch: SphericalBatch) -> Tensor | None:
+        return _encode_field_conditioning(batch)
+
+    def encode_batch(
+        self, batch: SphericalBatch, encoded_info: dict[str, Tensor] | None = None
+    ) -> EncodedSphericalBatch:
+        encoded_inputs, encoded_outputs, global_cond = _encode_batch_fields(self, batch)
+        grid_size = prod(batch.grid_shape)
+        for name, latent in (("inputs", encoded_inputs), ("targets", encoded_outputs)):
+            if latent.ndim != 4 or latent.shape[-2] != grid_size:
+                msg = (
+                    f"Encoded {name} must have shape (B, T, {grid_size}, C) on grid "
+                    f"{batch.grid_shape}, got {tuple(latent.shape)}. Encoders that "
+                    "change the grid must override encode_batch."
+                )
+                raise ValueError(msg)
+        return EncodedSphericalBatch(
+            encoded_inputs=encoded_inputs,
+            encoded_output_fields=encoded_outputs,
+            global_cond=global_cond,
+            encoded_info=encoded_info or {},
+            grid_type=batch.grid_type,
+            grid_shape=batch.grid_shape,
+        )
