@@ -739,11 +739,9 @@ def setup_epd_model(
         module_device = _resolve_module_device(encoder, decoder)
         example_batch = batch_to_device(example_batch, module_device)
 
-    global_cond_channels = None
-    if hasattr(encoder, "encode_cond"):
-        cond = encoder.encode_cond(example_batch)
-        if cond is not None:
-            global_cond_channels = cond.shape[-1]
+    with torch.no_grad():
+        encoded_example, global_cond = encoder.encode_with_cond(example_batch)
+    global_cond_channels = None if global_cond is None else global_cond.shape[-1]
     log.info(
         (
             "Global cond inference: constant_scalars=%s, "
@@ -765,8 +763,6 @@ def setup_epd_model(
 
     steps_in = stats["n_steps_input"]
     steps_out = stats["n_steps_output"]
-    with torch.no_grad():
-        encoded_example, _ = encoder.encode_with_cond(example_batch)
     latent_spatial_resolution = _infer_latent_spatial_resolution(
         encoded_example, encoder
     )
