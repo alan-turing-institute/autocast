@@ -232,8 +232,9 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
                     )
             # Create subtrajectories for this trajectory
             fields = (
-                trajectory
-                .unfold(0, self.n_steps_input + self.n_steps_output, self.stride)
+                trajectory.unfold(
+                    0, self.n_steps_input + self.n_steps_output, self.stride
+                )
                 # [num_subtrajectories, T_in + T_out, W, H, C]
                 .permute(0, -1, 1, 2, 3)
             )

@@ -1,15 +1,15 @@
 from copy import deepcopy
+from unittest.mock import Mock
 
 import pytest
 import torch
 
+from autocast.nn.base import _vit_forward
 from autocast.processors.azula_vit import AzulaViTProcessor
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA compilation parity")
-def test_compiled_native_training_matches_eager() -> None:
-    torch.manual_seed(42)
-    eager = AzulaViTProcessor(
+def _make_processor(*, compile_vit: bool = False) -> AzulaViTProcessor:
+    return AzulaViTProcessor(
         in_channels=3,
         out_channels=3,
         spatial_resolution=(8, 8),
@@ -19,15 +19,48 @@ def test_compiled_native_training_matches_eager() -> None:
         patch_size=1,
         temporal_method="none",
         n_noise_channels=8,
-    ).cuda().train()
+        compile_vit=compile_vit,
+    )
+
+
+@pytest.mark.parametrize("compile_vit", [False, True])
+def test_native_compilation_dispatch_on_cpu(
+    monkeypatch: pytest.MonkeyPatch, compile_vit: bool
+) -> None:
+    model = _make_processor(compile_vit=compile_vit)
+    x, noise = torch.randn(2, 3, 8, 8), torch.randn(2, 8)
+    compiled = Mock(wraps=_vit_forward)
+    monkeypatch.setattr("autocast.nn.base._compiled_vit_forward", lambda: compiled)
+
+    model.eval()(x, noise)
+    model.train()
+    with torch.no_grad():
+        model(x, noise)
+    assert not getattr(model.model, "_vit_preflight_done", False)
+
+    model(x, noise)  # The first real training forward is eager.
+    compiled.assert_not_called()
+    model(x, noise)
+    assert compiled.call_count == int(compile_vit)
+
+    model.eval()(x, noise)
+    model.train()
+    with torch.no_grad():
+        model(x, noise)
+    assert compiled.call_count == int(compile_vit)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA compilation parity")
+def test_compiled_native_training_matches_eager() -> None:
+    torch.manual_seed(42)
+    eager = _make_processor().cuda().train()
     compiled = deepcopy(eager)
     compiled.model.compile_vit = True
     x = torch.randn(2, 3, 8, 8, device="cuda")
     noise = torch.randn(2, 8, device="cuda")
     target = torch.randn_like(x)
     optimizers = [
-        torch.optim.SGD(model.parameters(), lr=1e-3)
-        for model in (eager, compiled)
+        torch.optim.SGD(model.parameters(), lr=1e-3) for model in (eager, compiled)
     ]
     for _ in range(3):
         results = []

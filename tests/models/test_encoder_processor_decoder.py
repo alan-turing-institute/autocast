@@ -51,7 +51,9 @@ def test_on_load_checkpoint_removes_metadata_from_state_dict():
     assert "_metadata" not in checkpoint["state_dict"]
 
 
-def test_epd_training_metric_cadence_preserves_loss_logging(make_toy_batch, monkeypatch):
+def test_epd_training_metric_cadence_preserves_loss_logging(
+    make_toy_batch, monkeypatch
+):
     model = EncoderProcessorDecoder(
         encoder_decoder=EncoderDecoder(
             encoder=IdentityEncoder(in_channels=1),

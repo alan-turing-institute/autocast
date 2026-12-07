@@ -33,6 +33,8 @@ class EncoderProcessorDecoder(
     The optional training metric interval counts optimizer updates.
     Subsampled training metrics are estimates on logged batches only; validation
     and the training objective are not subsampled.
+    Skipping a separate stochastic metric prediction in latent-space training
+    can change the RNG sequence and hence the training trajectory at a fixed seed.
     """
 
     encoder_decoder: EncoderDecoder

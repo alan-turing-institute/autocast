@@ -5,4 +5,5 @@ defaults:
 
 loss_func:
   _target_: torch.nn.MSELoss
+# Subsample training metrics only; stochastic predictions may consume fewer RNG draws.
 train_metrics_every_n_steps: 1

@@ -2,6 +2,7 @@ import os
 from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
+from typing import TypedDict
 
 import torch
 from lightning.pytorch import LightningDataModule
@@ -11,6 +12,10 @@ from torch.utils.data import DataLoader
 
 from autocast.data.dataset import SpatioTemporalDataset, TheWell
 from autocast.types import collate_batches
+
+
+class _TrajectorySelection(TypedDict, total=False):
+    trajectories: int | Sequence[int]
 
 
 class TheWellDataModule(LightningDataModule):
@@ -213,10 +218,10 @@ class SpatioTemporalDataModule(LightningDataModule):
         train_path = base_path / "train" / fname if base_path else None
         valid_path = base_path / "valid" / fname if base_path else None
         test_path = base_path / "test" / fname if base_path else None
-        valid_selection = (
+        valid_selection: _TrajectorySelection = (
             {} if valid_trajectories is None else {"trajectories": valid_trajectories}
         )
-        test_selection = (
+        test_selection: _TrajectorySelection = (
             {} if test_trajectories is None else {"trajectories": test_trajectories}
         )
 

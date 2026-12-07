@@ -1,9 +1,12 @@
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
 import lightning as L
 import pytest
 import torch
+from hydra.utils import instantiate
+from omegaconf import OmegaConf
 
 from autocast.callbacks.grad_norm import GradNormCallback
 
@@ -147,11 +150,47 @@ def test_grad_norm_callback_skips_before_inspecting_gradients(
     assert module.logged == {}
 
 
-@pytest.mark.parametrize("interval", [0, -1, 1.5, True])
+@pytest.mark.parametrize("logger_interval", [0, None])
+def test_default_grad_norm_callback_respects_logger_interval(
+    REPO_ROOT: Path, logger_interval: int | None
+) -> None:
+    config = OmegaConf.load(REPO_ROOT / "src/autocast/configs/trainer/default.yaml")
+    config.log_every_n_steps = logger_interval
+    callback = instantiate(
+        next(
+            cfg
+            for cfg in config.callbacks
+            if cfg._target_ == "autocast.callbacks.grad_norm.GradNormCallback"
+        )
+    )
+    trainer = L.Trainer(
+        accelerator="cpu",
+        devices=1,
+        logger=False,
+        enable_checkpointing=False,
+        log_every_n_steps=logger_interval,
+    )
+    interval = getattr(trainer, "log_every_n_steps", None)
+    assert isinstance(interval, int)
+    module = _LoggedModule()
+    module.weight.grad = torch.tensor([3.0, 4.0])
+    optimizer = torch.optim.SGD(module.parameters(), lr=0.125)
+
+    for step in (0, max(0, interval - 1)):
+        module.logged.clear()
+        callback.on_before_optimizer_step(
+            trainer=Mock(spec=L.Trainer, global_step=step, log_every_n_steps=interval),
+            pl_module=module,
+            optimizer=optimizer,
+        )
+        assert bool(module.logged) == (interval > 0 and (step + 1) % interval == 0)
+
+
+@pytest.mark.parametrize("interval", [-1, 1.5, True])
 def test_grad_norm_callback_rejects_invalid_interval(
     validation_error, interval: Any
 ) -> None:
-    with validation_error(ValueError, match="positive integer"):
+    with validation_error(ValueError, match="non-negative integer"):
         GradNormCallback(every_n_steps=interval)
 
 

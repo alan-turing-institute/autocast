@@ -30,21 +30,21 @@ def test_normalized_cache_preserves_samples_and_raw_payload(
         "core_field_names": ["a", "b"],
         "constant_field_names": [],
     }
-    kwargs = dict(
-        data_path=None,
-        data=data,
-        n_steps_input=1,
-        n_steps_output=2,
-        stride=2,
-        channel_idxs=channel_idxs,
-        start_frame=1,
-        trajectories=[2, 0],
-        autoencoder_mode=autoencoder_mode,
-        use_normalization=True,
-        normalization_stats=stats,
-        normalization_type=normalization_type,
-        dtype=dtype,
-    )
+    kwargs = {
+        "data_path": None,
+        "data": data,
+        "n_steps_input": 1,
+        "n_steps_output": 2,
+        "stride": 2,
+        "channel_idxs": channel_idxs,
+        "start_frame": 1,
+        "trajectories": [2, 0],
+        "autoencoder_mode": autoencoder_mode,
+        "use_normalization": True,
+        "normalization_stats": stats,
+        "normalization_type": normalization_type,
+        "dtype": dtype,
+    }
     raw = SpatioTemporalDataset(**kwargs)
     cached = SpatioTemporalDataset(**kwargs, cache_normalized=True)
 
@@ -85,13 +85,13 @@ def test_datamodule_caches_only_training_fields():
         "core_field_names": ["a"],
         "constant_field_names": [],
     }
-    kwargs = dict(
-        data_path=None,
-        data=dict.fromkeys(("train", "valid", "test"), data),
-        use_normalization=True,
-        normalization_stats=stats,
-        num_workers=0,
-    )
+    kwargs = {
+        "data_path": None,
+        "data": dict.fromkeys(("train", "valid", "test"), data),
+        "use_normalization": True,
+        "normalization_stats": stats,
+        "num_workers": 0,
+    }
     reference = SpatioTemporalDataModule(**kwargs)
     cached = SpatioTemporalDataModule(**kwargs, cache_normalized_training_data=True)
     assert cached.train_dataset._normalization_cached

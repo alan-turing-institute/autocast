@@ -9,8 +9,8 @@ class GradNormCallback(Callback):
 
     Reduce gradient norms on device and forward them through
     ``pl_module.log_dict``. Computation defaults to every optimizer step;
-    set ``every_n_steps`` to the trainer's ``log_every_n_steps`` to avoid
-    computing diagnostics between logger updates.
+    set ``every_n_steps=None`` to follow the trainer's logging interval and
+    avoid computing diagnostics between logger updates.
 
     Diagnostic only: Lightning calls ``on_before_optimizer_step`` after
     backward (and gradient all-reduce under DDP) but before any gradient
@@ -35,6 +35,7 @@ class GradNormCallback(Callback):
     every_n_steps
         Compute before each multiple of this many optimizer updates.
         Uses the trainer's global step, including after resuming.
+        Zero disables diagnostics; None follows the resolved trainer interval.
     foreach
         Batch supported dense CPU/CUDA norm reductions by device and dtype.
     """
@@ -43,7 +44,7 @@ class GradNormCallback(Callback):
         self,
         norm_type: float = 2.0,
         log_per_param: bool = False,
-        every_n_steps: int = 1,
+        every_n_steps: int | None = 1,
         foreach: bool = False,
     ) -> None:
         super().__init__()
@@ -51,12 +52,12 @@ class GradNormCallback(Callback):
         if self.norm_type <= 0:
             msg = "norm_type must be positive or infinity."
             raise ValueError(msg)
-        if (
+        if every_n_steps is not None and (
             isinstance(every_n_steps, bool)
             or not isinstance(every_n_steps, int)
-            or every_n_steps <= 0
+            or every_n_steps < 0
         ):
-            msg = "every_n_steps must be a positive integer."
+            msg = "every_n_steps must be a non-negative integer or None."
             raise ValueError(msg)
         self.log_per_param = log_per_param
         self.every_n_steps = every_n_steps
@@ -71,7 +72,10 @@ class GradNormCallback(Callback):
         """Compute and log gradient norms + the current LR before the optimizer step."""
         # Older pickled callbacks did not store a computation interval.
         interval = getattr(self, "every_n_steps", 1)
-        if interval > 1 and (trainer.global_step + 1) % interval:
+        if interval is None:
+            # Lightning's logger connector sets the resolved interval at runtime.
+            interval = getattr(trainer, "log_every_n_steps", 1)
+        if interval == 0 or (interval > 1 and (trainer.global_step + 1) % interval):
             return
         norm_type = float(self.norm_type)
         prefix = f"grad_{norm_type}_norm"

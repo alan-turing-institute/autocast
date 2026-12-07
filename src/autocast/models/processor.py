@@ -32,6 +32,10 @@ class ProcessorModel(
     set it to the trainer's logging interval to avoid unused reductions. Its
     default of one preserves every-batch logging. The cadence follows optimizer
     updates across epochs/resumes; accumulated microbatches share an update.
+
+    ``train_metrics_every_n_steps`` subsamples training metrics only. Skipping
+    stochastic metric predictions can change the RNG sequence and the training
+    trajectory at a fixed seed; the objective and validation remain unchanged.
     """
 
     processor: Processor

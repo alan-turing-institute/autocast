@@ -389,6 +389,28 @@ Defines the data source.
 *   **`n_steps_input`**: Number of context frames.
 *   **`n_steps_output`**: Number of frames to predict.
 
+#### Training execution optimisations
+
+- The default trainer batches gradient-norm reductions and computes them at
+  `trainer.log_every_n_steps`. These remain pre-clipping diagnostics; `0` disables
+  them, and `null` uses Lightning's resolved logging interval.
+- `model.processor.compile_vit=true` enables native dense Azula ViT compilation.
+  For processors configured with a separate ViT backbone, use
+  `model.processor.backbone.compile_vit=true`. Both default to `false`. The first
+  gradient-enabled training forward is eager; later forwards use static fullgraph
+  compilation. Compilation adds startup cost, and changing shapes can trigger
+  recompilation. Evaluation stays eager and checkpoint parameters are unchanged.
+  Compilation is not supported for graph-restricted ViTs.
+- `model.train_metrics_every_n_steps=10` computes training metrics only on every
+  tenth optimiser update (default `1`). These are sampled metrics, not full-epoch
+  estimates. Skipping separate stochastic predictions can change fixed-seed
+  training trajectories. Loss logging and validation are unchanged.
+- `datamodule.cache_normalized_training_data=true` caches normalised training
+  frames in RAM for the AD64 and shallow-water presets. It requires
+  `datamodule.use_normalization=true` and fixed scalar Z-score or RMS statistics.
+  The raw data and validation/rollout paths are retained; allow additional host
+  memory per rank. The cache is off by default.
+
 #### `eval` (Evaluation Script Only)
 *   **`checkpoint`**: Path to the trained model checkpoint to load.
 *   **`metrics`**: List of metrics to compute (e.g., `["mse", "rmse", "spread", "skill"]` for ensemble evaluation). For ensemble predictions, `skill` is the RMSE of the ensemble mean, so it matches `rmse` numerically and is mainly kept as explicit spread/skill terminology.
