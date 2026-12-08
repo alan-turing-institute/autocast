@@ -61,6 +61,11 @@ def _as_index(indices: Sequence[int], size: int) -> slice | list[int]:
 class BatchMixin:
     """A mixin class to provide normalisation and Batch conversion functionality."""
 
+    use_normalization: bool
+    normalization_type: Callable[..., ZScoreNormalization | RMSNormalization] | None
+    normalization_path: str | None
+    norm: ZScoreNormalization | RMSNormalization | None
+
     def set_up_normalization(self, channel_idxs: Sequence[int] | None = None):
         """Set up normalizer (`None` if `self.use_normalization = False`).
 
@@ -101,6 +106,7 @@ class BatchMixin:
         The channels follow the field names of the normalizer: core fields, then
         constant fields. Without field names, ``fields`` is returned unchanged.
         """
+        assert self.norm is not None
         # TODO: assumes that channels are in same order as field names
         field_names = self.norm.core_field_names + self.norm.core_constant_field_names
         if not field_names:

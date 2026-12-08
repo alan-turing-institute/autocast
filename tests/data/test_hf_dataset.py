@@ -7,6 +7,7 @@ exactly once.
 """
 
 import datasets
+import datasets.config
 import lightning as L
 import pyarrow.parquet as pq
 import pytest

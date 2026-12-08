@@ -217,7 +217,9 @@ def download(
         )
         return None
     card = huggingface_hub.DatasetCard.load(repo_id, repo_type="dataset")
-    (entry,) = [entry for entry in card.data.configs if entry["config_name"] == config]
+    (entry,) = [
+        entry for entry in card.data.get("configs") if entry["config_name"] == config
+    ]
     patterns = [split["path"] for split in entry["data_files"]]
     huggingface_hub.snapshot_download(
         repo_id, repo_type="dataset", local_dir=path, allow_patterns=patterns
