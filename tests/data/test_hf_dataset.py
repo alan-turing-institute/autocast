@@ -6,6 +6,8 @@ is iterated to the end, and a DDP run on two CPU processes reads each training w
 exactly once.
 """
 
+import os
+
 import datasets
 import datasets.config
 import lightning as L
@@ -191,6 +193,10 @@ class RecordWindows(L.LightningModule):
         return torch.optim.SGD(self.parameters(), lr=0.1)
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="The torch 2.10 Windows wheels have no gloo transport (libuv)",
+)
 def test_ddp_ranks_read_disjoint_windows(dataset_folder, tmp_path):
     folder, fields = dataset_folder
     datamodule = SpatioTemporalHFDataModule(
