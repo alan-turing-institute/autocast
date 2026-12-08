@@ -1,0 +1,987 @@
+
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="../../" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Hugging Face parquet datasets &#8212; AutoCast: Spatiotemporal Forecasting</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="../../_static/styles/theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+<link href="../../_static/styles/pydata-sphinx-theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
+    <link rel="stylesheet" type="text/css" href="../../_static/styles/sphinx-book-theme.css?v=3c74b3bc" />
+    <link rel="stylesheet" type="text/css" href="../../_static/togglebutton.css?v=9c3e77be" />
+    <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../_static/mystnb.11b39860a7a0cbfd473a3ad8a317855267ff0bd372690045ca344a6b62be495e.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-thebe.css?v=4fa983c6" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=95c83b7e" />
+  
+  <!-- So that users can add custom icons -->
+  <script src="../../_static/scripts/fontawesome.js?digest=8878045cc6db502f8baf"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf" />
+<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf" />
+
+    <script src="../../_static/documentation_options.js?v=9eb32ce0"></script>
+    <script src="../../_static/doctools.js?v=9a2dae69"></script>
+    <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../_static/copybutton.js?v=7f8ff830"></script>
+    <script src="../../_static/scripts/sphinx-book-theme.js?v=fab101a9"></script>
+    <script>let toggleHintShow = 'Click to show';</script>
+    <script>let toggleHintHide = 'Click to hide';</script>
+    <script>let toggleOpenOnPrint = 'true';</script>
+    <script src="../../_static/togglebutton.js?v=b8b12719"></script>
+    <script>var togglebuttonSelector = '.toggle, .admonition.dropdown';</script>
+    <script src="../../_static/design-tabs.js?v=f930bc37"></script>
+    <script>const THEBE_JS_URL = "https://unpkg.com/thebe@0.8.2/lib/index.js"; const thebe_selector = ".thebe,.cell"; const thebe_selector_input = "pre"; const thebe_selector_output = ".output, .cell_output"</script>
+    <script async="async" src="../../_static/sphinx-thebe.js?v=c100c467"></script>
+    <script>var togglebuttonSelector = '.toggle, .admonition.dropdown';</script>
+    <script>const THEBE_JS_URL = "https://unpkg.com/thebe@0.8.2/lib/index.js"; const thebe_selector = ".thebe,.cell"; const thebe_selector_input = "pre"; const thebe_selector_output = ".output, .cell_output"</script>
+    <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'reference/data/hf_dataset';</script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+    <link rel="next" title="autocast.data.encoded_dataset" href="encoded_dataset.html" />
+    <link rel="prev" title="autocast.data.dataset" href="dataset.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  </head>
+  
+  
+  <body data-bs-spy="scroll" data-bs-target=".bd-toc-nav" data-offset="180" data-bs-root-margin="0px 0px -60%" data-default-mode="">
+
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="../../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search this book..."
+         aria-label="Search this book..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+    
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../../index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="../../_static/AC.png" class="logo__image only-light" alt="AutoCast: Spatiotemporal Forecasting - Home"/>
+    <img src="../../_static/AC.png" class="logo__image only-dark pst-js-only" alt="AutoCast: Spatiotemporal Forecasting - Home"/>
+  
+  
+</a></div>
+        <div class="sidebar-primary-item">
+
+<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button></div>
+        <div class="sidebar-primary-item"><nav class="bd-links bd-docs-nav" aria-label="Main">
+    <div class="bd-toc-item navbar-nav active">
+        
+        <ul class="nav bd-sidenav bd-sidenav__home-link">
+            <li class="toctree-l1">
+                <a class="reference internal" href="../../index.html">
+                    Welcome to AutoCast
+                </a>
+            </li>
+        </ul>
+        <ul class="current nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../../installation.html">Installation</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../../walkthrough/index.html">Walkthrough</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../walkthrough/simulate-data.html">Simulating data</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../walkthrough/autoencoder.html">Training an autoencoder</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../walkthrough/processor.html">Training a processor</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../walkthrough/epd.html">Full encoder-processor-decoder</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../walkthrough/ensembles.html">Training model ensembles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../walkthrough/eval.html">Evaluating a trained model</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../../howto/index.html">How-tos</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../howto/output-paths.html">Output paths</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../howto/slurm.html">Running AutoCast on SLURM</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../howto/wandb.html">Weights &amp; Biases logging</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../howto/resume.html">Resuming from a checkpoint</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../howto/configs.html">Configurations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../howto/other-commands.html">Direct usage of lower-level Hydra scripts</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1"><a class="reference internal" href="../../contributing.html">Contributing</a></li>
+<li class="toctree-l1 current active has-children"><a class="reference internal" href="../index.html">API Reference</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
+<li class="toctree-l2 has-children"><a class="reference internal" href="../models/index.html">Models</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../models/encoder_decoder.html">autocast.models.encoder_decoder</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../models/encoder_processor_decoder.html">autocast.models.encoder_processor_decoder</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../models/autoencoder.html">autocast.models.autoencoder</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../models/variational_autoencoder.html">autocast.models.variational_autoencoder</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../models/processor.html">autocast.models.processor</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../processors/index.html">Processors</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../processors/base.html">autocast.processors.base</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../processors/unet.html">autocast.processors.unet</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../processors/swin_vit.html">autocast.processors.swin_vit</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../processors/vit.html">autocast.processors.vit</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../processors/flow_matching.html">autocast.processors.flow_matching</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../processors/diffusion.html">autocast.processors.diffusion</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../processors/noise.html">autocast.processors.noise</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../encoders/index.html">Encoders</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../encoders/base.html">autocast.encoders.base</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../encoders/dc.html">autocast.encoders.dc</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../encoders/unet.html">autocast.encoders.unet</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../encoders/identity.html">autocast.encoders.identity</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../decoders/index.html">Decoders</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../decoders/base.html">autocast.decoders.base</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../decoders/dc.html">autocast.decoders.dc</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../decoders/identity.html">autocast.decoders.identity</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 current active has-children"><a class="reference internal" href="index.html">Data</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
+<li class="toctree-l3"><a class="reference internal" href="datamodule.html">autocast.data.datamodule</a></li>
+<li class="toctree-l3"><a class="reference internal" href="dataset.html">autocast.data.dataset</a></li>
+<li class="toctree-l3 current active"><a class="current reference internal" href="#">Hugging Face parquet datasets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="encoded_dataset.html">autocast.data.encoded_dataset</a></li>
+<li class="toctree-l3"><a class="reference internal" href="metadata.html">autocast.data.metadata</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../metrics/index.html">Metrics</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../metrics/base.html">autocast.metrics.base</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../metrics/deterministic.html">autocast.metrics.deterministic</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../metrics/ensemble.html">autocast.metrics.ensemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../metrics/coverage.html">autocast.metrics.coverage</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../losses/index.html">Losses</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../losses/ensemble.html">autocast.losses.ensemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../losses/spectral.html">Composing grid-space and spectral losses</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../losses/scale.html">Scale losses</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../losses/wavelet.html">Wavelet losses</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../types/index.html">Types</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../types/types.html">autocast.types.types</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../types/batch.html">autocast.types.batch</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../nn/index.html">Neural Network Utilities</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../../spatiotemporal_vit.html">Spatial and spatiotemporal ViT backbones</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../nn/residual.html">autocast.nn.residual</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../nn/spatial_attention.html">autocast.nn.spatial_attention</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../utils/index.html">Utilities</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../utils/optimizer.html">autocast.utils.optimizer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../utils/plots.html">autocast.utils.plots</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../benchmarking/index.html">Benchmarking</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../benchmarking/inference.html">autocast.benchmarking.inference</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../logging/index.html">Logging</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../logging/wandb.html">autocast.logging.wandb</a></li>
+</ul>
+</details></li>
+</ul>
+</details></li>
+</ul>
+
+    </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+
+<div class="sbt-scroll-pixel-helper"></div>
+
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item"><button class="sidebar-toggle primary-toggle btn btn-sm" title="Toggle primary sidebar" data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <span class="fa-solid fa-bars"></span>
+</button></div>
+      
+    </div>
+  
+  
+    <div class="header-article-items__end">
+      
+        <div class="header-article-item">
+
+<div class="article-header-buttons">
+
+
+
+
+
+<div class="dropdown dropdown-source-buttons">
+  <button class="btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Source repositories">
+    <i class="fab fa-github"></i>
+  </button>
+  <ul class="dropdown-menu">
+      
+      
+      
+      <li><a href="https://github.com/alan-turing-institute/autocast" target="_blank"
+   class="btn btn-sm btn-source-repository-button dropdown-item"
+   title="Source repository"
+   data-bs-placement="left" data-bs-toggle="tooltip"
+>
+  
+
+<span class="btn__icon-container">
+  <i class="fab fa-github"></i>
+  </span>
+<span class="btn__text-container">Repository</span>
+</a>
+</li>
+      
+      
+      
+      
+      <li><a href="https://github.com/alan-turing-institute/autocast/issues/new?title=Issue%20on%20page%20%2Freference/data/hf_dataset.html&body=Your%20issue%20content%20here." target="_blank"
+   class="btn btn-sm btn-source-issues-button dropdown-item"
+   title="Open an issue"
+   data-bs-placement="left" data-bs-toggle="tooltip"
+>
+  
+
+<span class="btn__icon-container">
+  <i class="fas fa-lightbulb"></i>
+  </span>
+<span class="btn__text-container">Open issue</span>
+</a>
+</li>
+      
+  </ul>
+</div>
+
+
+
+
+
+
+<div class="dropdown dropdown-download-buttons">
+  <button class="btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Download this page">
+    <i class="fas fa-download"></i>
+  </button>
+  <ul class="dropdown-menu">
+      
+      
+      
+      <li><a href="../../_sources/reference/data/hf_dataset.md" target="_blank"
+   class="btn btn-sm btn-download-source-button dropdown-item"
+   title="Download source file"
+   data-bs-placement="left" data-bs-toggle="tooltip"
+>
+  
+
+<span class="btn__icon-container">
+  <i class="fas fa-file"></i>
+  </span>
+<span class="btn__text-container">.md</span>
+</a>
+</li>
+      
+      
+      
+      
+      <li>
+<button onclick="window.print()"
+  class="btn btn-sm btn-download-pdf-button dropdown-item"
+  title="Print to PDF"
+  data-bs-placement="left" data-bs-toggle="tooltip"
+>
+  
+
+<span class="btn__icon-container">
+  <i class="fas fa-file-pdf"></i>
+  </span>
+<span class="btn__text-container">.pdf</span>
+</button>
+</li>
+      
+  </ul>
+</div>
+
+
+
+
+<button onclick="toggleFullScreen()"
+  class="btn btn-sm btn-fullscreen-button pst-navbar-icon"
+  title="Fullscreen mode"
+  data-bs-placement="bottom" data-bs-toggle="tooltip"
+>
+  
+
+<span class="btn__icon-container">
+  <i class="fas fa-expand"></i>
+  </span>
+
+</button>
+
+
+
+<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
+  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
+  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
+</button>
+
+
+<button class="btn btn-sm pst-navbar-icon search-button search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+    <i class="fa-solid fa-magnifying-glass fa-lg"></i>
+</button>
+<button class="sidebar-toggle secondary-toggle btn btn-sm pst-navbar-icon" title="Toggle secondary sidebar" data-bs-placement="bottom" data-bs-toggle="tooltip">
+    <span class="fa-solid fa-list"></span>
+</button>
+</div></div>
+      
+    </div>
+  
+</div>
+</div>
+              
+              
+
+<div id="jb-print-docs-body" class="onlyprint">
+    <h1>Hugging Face parquet datasets</h1>
+    <!-- Table of contents -->
+    <div id="print-main-content">
+        <div id="jb-print-toc">
+            
+            <div>
+                <h2> Contents </h2>
+            </div>
+            <nav aria-label="Page">
+                <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#expected-format">Expected format</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#downloading-and-preparing-a-dataset-once">Downloading and preparing a dataset once</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#loading-a-split">Loading a split</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#datamodule-and-cli">Datamodule and CLI</a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.HFTrajectoryDataset"><code class="docutils literal notranslate"><span class="pre">HFTrajectoryDataset</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.download"><code class="docutils literal notranslate"><span class="pre">download()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.train_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.train_dataloader()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.val_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.val_dataloader()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.test_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.test_dataloader()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.rollout_val_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.rollout_val_dataloader()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.rollout_test_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.rollout_test_dataloader()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="hugging-face-parquet-datasets">
+<h1>Hugging Face parquet datasets<a class="headerlink" href="#hugging-face-parquet-datasets" title="Link to this heading">#</a></h1>
+<p><code class="docutils literal notranslate"><span class="pre">autocast.data.hf_dataset</span></code> loads trajectories stored as parquet files, one row
+per trajectory, with Hugging Face <code class="docutils literal notranslate"><span class="pre">datasets</span></code>. <code class="docutils literal notranslate"><span class="pre">HFTrajectoryDataset</span></code> indexes the
+windows of the trajectories of a split, as <code class="docutils literal notranslate"><span class="pre">SpatioTemporalDataset</span></code> does for a
+<code class="docutils literal notranslate"><span class="pre">.pt</span></code> file, and <code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule</span></code> builds the training, validation,
+test and rollout loaders, as <code class="docutils literal notranslate"><span class="pre">SpatioTemporalDataModule</span></code> does. The windows, the
+trajectory selection, <code class="docutils literal notranslate"><span class="pre">start_frame</span></code>, the channel selection and the
+normalisation follow <code class="docutils literal notranslate"><span class="pre">SpatioTemporalDataset</span></code>, and the two datasets share the
+normalisation and the construction of the samples through <code class="docutils literal notranslate"><span class="pre">BatchMixin</span></code>.</p>
+<section id="expected-format">
+<h2>Expected format<a class="headerlink" href="#expected-format" title="Link to this heading">#</a></h2>
+<p>Each row holds one trajectory, with the grid flattened to <span class="math notranslate nohighlight">\(G\)</span> points.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head text-left"><p>Column</p></th>
+<th class="head text-left"><p><code class="docutils literal notranslate"><span class="pre">datasets</span></code> feature</p></th>
+<th class="head text-left"><p>Required</p></th>
+<th class="head text-left"><p>Content</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">fields</span></code></p></td>
+<td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">Array3D(shape=(T,</span> <span class="pre">G,</span> <span class="pre">C),</span> <span class="pre">dtype=&quot;float32&quot;)</span></code></p></td>
+<td class="text-left"><p>yes</p></td>
+<td class="text-left"><p>the trajectory: <span class="math notranslate nohighlight">\(T\)</span> frames of <span class="math notranslate nohighlight">\(C\)</span> channels</p></td>
+</tr>
+<tr class="row-odd"><td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">grid_type</span></code></p></td>
+<td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">Value(&quot;string&quot;)</span></code></p></td>
+<td class="text-left"><p>yes</p></td>
+<td class="text-left"><p>torch-harmonics name of the grid, for example <code class="docutils literal notranslate"><span class="pre">&quot;legendre-gauss&quot;</span></code>, or <code class="docutils literal notranslate"><span class="pre">&quot;cartesian&quot;</span></code></p></td>
+</tr>
+<tr class="row-even"><td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">grid_shape</span></code></p></td>
+<td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">List(Value(&quot;int32&quot;))</span></code></p></td>
+<td class="text-left"><p>yes</p></td>
+<td class="text-left"><p>shape of the grid before flattening, for example <code class="docutils literal notranslate"><span class="pre">[nlat,</span> <span class="pre">nlon]</span></code>; its product is <span class="math notranslate nohighlight">\(G\)</span></p></td>
+</tr>
+<tr class="row-odd"><td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">constant_fields</span></code></p></td>
+<td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">Array2D(shape=(G,</span> <span class="pre">C_c),</span> <span class="pre">dtype=&quot;float32&quot;)</span></code></p></td>
+<td class="text-left"><p>no</p></td>
+<td class="text-left"><p>fields constant in time, on the same grid</p></td>
+</tr>
+<tr class="row-even"><td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">constant_scalars</span></code></p></td>
+<td class="text-left"><p><code class="docutils literal notranslate"><span class="pre">List(Value(&quot;float32&quot;))</span></code></p></td>
+<td class="text-left"><p>no</p></td>
+<td class="text-left"><p>scalar parameters of the trajectory</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The feature of <code class="docutils literal notranslate"><span class="pre">fields</span></code> records the number of frames <span class="math notranslate nohighlight">\(T\)</span>, so the loader computes
+the number of windows of a row from the schema, without reading any row. The
+loader ignores the other columns, such as the channel names or the source of a
+run.</p>
+<p><code class="docutils literal notranslate"><span class="pre">ds1_galewsky</span></code> of
+<a class="reference external" href="https://huggingface.co/datasets/alan-turing-aiphys/aiphys-datasets"><code class="docutils literal notranslate"><span class="pre">alan-turing-aiphys/aiphys-datasets</span></code></a>
+follows this layout. Its <code class="docutils literal notranslate"><span class="pre">fields</span></code> have the shape <span class="math notranslate nohighlight">\((241, 294912, 3)\)</span>, the height
+<span class="math notranslate nohighlight">\(h\)</span> and the two wind components on the <span class="math notranslate nohighlight">\(384 \times 768\)</span> Gauss-Legendre grid, and
+its <code class="docutils literal notranslate"><span class="pre">constant_fields</span></code> have the shape <span class="math notranslate nohighlight">\((294912, 2)\)</span>, the Coriolis parameter <span class="math notranslate nohighlight">\(f\)</span>
+and the orography <span class="math notranslate nohighlight">\(h_s\)</span>. Each row also holds the scalar parameters of the run,
+and each trajectory forms one row group.</p>
+<p>The following code writes a file in this format with <code class="docutils literal notranslate"><span class="pre">datasets</span></code> and <code class="docutils literal notranslate"><span class="pre">pyarrow</span></code>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">datasets</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow.parquet</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pq</span>
+
+<span class="n">n_frames</span><span class="p">,</span> <span class="n">n_points</span><span class="p">,</span> <span class="n">n_channels</span><span class="p">,</span> <span class="n">n_constant_channels</span> <span class="o">=</span> <span class="mi">241</span><span class="p">,</span> <span class="mi">384</span> <span class="o">*</span> <span class="mi">768</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">2</span>
+<span class="n">features</span> <span class="o">=</span> <span class="n">datasets</span><span class="o">.</span><span class="n">Features</span><span class="p">(</span>
+    <span class="p">{</span>
+        <span class="s2">&quot;fields&quot;</span><span class="p">:</span> <span class="n">datasets</span><span class="o">.</span><span class="n">Array3D</span><span class="p">(</span>
+            <span class="n">shape</span><span class="o">=</span><span class="p">(</span><span class="n">n_frames</span><span class="p">,</span> <span class="n">n_points</span><span class="p">,</span> <span class="n">n_channels</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">&quot;float32&quot;</span>
+        <span class="p">),</span>
+        <span class="s2">&quot;constant_fields&quot;</span><span class="p">:</span> <span class="n">datasets</span><span class="o">.</span><span class="n">Array2D</span><span class="p">(</span>
+            <span class="n">shape</span><span class="o">=</span><span class="p">(</span><span class="n">n_points</span><span class="p">,</span> <span class="n">n_constant_channels</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">&quot;float32&quot;</span>
+        <span class="p">),</span>
+        <span class="s2">&quot;constant_scalars&quot;</span><span class="p">:</span> <span class="n">datasets</span><span class="o">.</span><span class="n">List</span><span class="p">(</span><span class="n">datasets</span><span class="o">.</span><span class="n">Value</span><span class="p">(</span><span class="s2">&quot;float32&quot;</span><span class="p">)),</span>
+        <span class="s2">&quot;grid_type&quot;</span><span class="p">:</span> <span class="n">datasets</span><span class="o">.</span><span class="n">Value</span><span class="p">(</span><span class="s2">&quot;string&quot;</span><span class="p">),</span>
+        <span class="s2">&quot;grid_shape&quot;</span><span class="p">:</span> <span class="n">datasets</span><span class="o">.</span><span class="n">List</span><span class="p">(</span><span class="n">datasets</span><span class="o">.</span><span class="n">Value</span><span class="p">(</span><span class="s2">&quot;int32&quot;</span><span class="p">),</span> <span class="n">length</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+<span class="c1"># rows: one list entry per trajectory, with fields as numpy arrays (T, G, C)</span>
+<span class="n">table</span> <span class="o">=</span> <span class="n">datasets</span><span class="o">.</span><span class="n">Dataset</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">features</span><span class="o">=</span><span class="n">features</span><span class="p">)</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">table</span>
+<span class="n">pq</span><span class="o">.</span><span class="n">write_table</span><span class="p">(</span>
+    <span class="n">table</span><span class="p">,</span>
+    <span class="s2">&quot;train/shard_0000.parquet&quot;</span><span class="p">,</span>
+    <span class="n">row_group_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="n">compression</span><span class="o">=</span><span class="s2">&quot;zstd&quot;</span><span class="p">,</span>
+    <span class="n">compression_level</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="n">use_dictionary</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>The table keeps the features in its schema metadata, and <code class="docutils literal notranslate"><span class="pre">load_dataset</span></code> reads
+them back. With <code class="docutils literal notranslate"><span class="pre">row_group_size=1</span></code>, each trajectory forms its own row group. Dictionary encoding is off, since it made the ds1
+files 32% larger and four times slower to write. <code class="docutils literal notranslate"><span class="pre">Dataset.to_parquet</span></code> sets its
+own compression and dictionary encoding for every column, so the files are
+written with <code class="docutils literal notranslate"><span class="pre">pq.write_table</span></code>.</p>
+</section>
+<section id="downloading-and-preparing-a-dataset-once">
+<h2>Downloading and preparing a dataset once<a class="headerlink" href="#downloading-and-preparing-a-dataset-once" title="Link to this heading">#</a></h2>
+<p>The first <code class="docutils literal notranslate"><span class="pre">load_dataset</span></code> of a configuration converts the parquet files of all its splits into an uncompressed Arrow copy under
+<code class="docutils literal notranslate"><span class="pre">$HF_HOME/datasets</span></code>, about 1.5 times the size of the parquet files, and later
+loads reuse that copy. <code class="docutils literal notranslate"><span class="pre">autocast</span> <span class="pre">download</span></code> writes this copy once, on a login
+node or in a CPU job, with the datamodule overrides of the later runs.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>autocast<span class="w"> </span>download<span class="w"> </span><span class="nv">datamodule</span><span class="o">=</span>ds1_galewsky<span class="w"> </span>datamodule.config<span class="o">=</span>ds1_galewsky_sample<span class="w"> </span>--num-proc<span class="w"> </span><span class="m">8</span>
+</pre></div>
+</div>
+<p>The files then lie in the Hugging Face cache (<code class="docutils literal notranslate"><span class="pre">$HF_HOME/hub</span></code>), and a run with
+the same overrides and the same <code class="docutils literal notranslate"><span class="pre">HF_HOME</span></code> starts without any conversion. With
+<code class="docutils literal notranslate"><span class="pre">--path</span></code>, the command puts the parquet files of the configuration in a chosen
+folder, with their repo layout, and prepares the copy of each split folder.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>autocast<span class="w"> </span>download<span class="w"> </span><span class="nv">datamodule</span><span class="o">=</span>ds1_galewsky<span class="w"> </span>datamodule.config<span class="o">=</span>ds1_galewsky_sample<span class="w"> </span>--path<span class="w"> </span>/scratch/aiphys
+</pre></div>
+</div>
+<p>The command prints the <code class="docutils literal notranslate"><span class="pre">datamodule.data_path</span></code> of the later runs, here
+<code class="docutils literal notranslate"><span class="pre">/scratch/aiphys/ds1_galewsky</span></code>. One <code class="docutils literal notranslate"><span class="pre">--path</span></code> holds the files of one
+configuration, since the datamodule reads every parquet file of its split
+folders.</p>
+<p>Before writing rows to the Arrow copy, <code class="docutils literal notranslate"><span class="pre">datasets</span></code> holds <code class="docutils literal notranslate"><span class="pre">--writer-batch-size</span></code>
+rows in memory, 5 by default. With this default, the preparation of
+<code class="docutils literal notranslate"><span class="pre">ds1_galewsky_sample</span></code> reached a peak memory of 23.7 GB, so <code class="docutils literal notranslate"><span class="pre">autocast</span> <span class="pre">download</span></code>
+on ds1 needs a machine with about 24 GB. A run that starts before
+<code class="docutils literal notranslate"><span class="pre">autocast</span> <span class="pre">download</span></code> writes the copy with the <code class="docutils literal notranslate"><span class="pre">datasets</span></code> default of 1000
+rows, 853 MB each on ds1, and runs out of memory, so run <code class="docutils literal notranslate"><span class="pre">autocast</span> <span class="pre">download</span></code>
+first. <code class="docutils literal notranslate"><span class="pre">hf</span> <span class="pre">download</span></code> fetches the files without the conversion.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>hf<span class="w"> </span>download<span class="w"> </span>alan-turing-aiphys/aiphys-datasets<span class="w"> </span>--repo-type<span class="w"> </span>dataset<span class="w"> </span>--include<span class="w"> </span><span class="s2">&quot;ds1_galewsky/test/*&quot;</span><span class="w"> </span>--local-dir<span class="w"> </span>/scratch/aiphys
+</pre></div>
+</div>
+</section>
+<section id="loading-a-split">
+<h2>Loading a split<a class="headerlink" href="#loading-a-split" title="Link to this heading">#</a></h2>
+<p>From a dataset repo, <code class="docutils literal notranslate"><span class="pre">config</span></code> and <code class="docutils literal notranslate"><span class="pre">split</span></code> select the parquet files listed on the
+dataset card for that split. From parquet files, <code class="docutils literal notranslate"><span class="pre">parquet_path</span></code> takes a path, a
+glob or a list of them.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">autocast.data.hf_dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">HFTrajectoryDataset</span>
+
+<span class="n">windows</span> <span class="o">=</span> <span class="n">HFTrajectoryDataset</span><span class="p">(</span>
+    <span class="n">repo_id</span><span class="o">=</span><span class="s2">&quot;alan-turing-aiphys/aiphys-datasets&quot;</span><span class="p">,</span>
+    <span class="n">config</span><span class="o">=</span><span class="s2">&quot;ds1_galewsky_sample&quot;</span><span class="p">,</span>
+    <span class="n">split</span><span class="o">=</span><span class="s2">&quot;test&quot;</span><span class="p">,</span>
+    <span class="n">n_steps_input</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="n">n_steps_output</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">rollouts</span> <span class="o">=</span> <span class="n">HFTrajectoryDataset</span><span class="p">(</span>
+    <span class="n">parquet_path</span><span class="o">=</span><span class="s2">&quot;/scratch/aiphys/ds1_galewsky/test/*.parquet&quot;</span><span class="p">,</span>
+    <span class="n">n_steps_input</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="n">full_trajectory_mode</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">load_dataset</span></code> opens the Arrow copy as a memory map, and item <span class="math notranslate nohighlight">\(i\)</span> of the dataset
+is window <span class="math notranslate nohighlight">\(i \bmod W\)</span> of trajectory <span class="math notranslate nohighlight">\(\lfloor i / W \rfloor\)</span>, with <span class="math notranslate nohighlight">\(W\)</span> windows
+per trajectory. An item reads the <span class="math notranslate nohighlight">\(n_\text{in} + n_\text{out}\)</span> frames of its
+window only, 17.7 MB on ds1 for <span class="math notranslate nohighlight">\(n_\text{in} = 1\)</span> and <span class="math notranslate nohighlight">\(n_\text{out} = 4\)</span>, out of
+the 853 MB of the trajectory. On a grid on the sphere the items are
+<code class="docutils literal notranslate"><span class="pre">SphericalSample</span></code>s, with <code class="docutils literal notranslate"><span class="pre">input_fields</span></code> of shape <span class="math notranslate nohighlight">\((n_\text{in}, G, C)\)</span>,
+<code class="docutils literal notranslate"><span class="pre">output_fields</span></code> of shape <span class="math notranslate nohighlight">\((n_\text{out}, G, C)\)</span> and the grid in <code class="docutils literal notranslate"><span class="pre">grid_type</span></code> and
+<code class="docutils literal notranslate"><span class="pre">grid_shape</span></code>. On a Cartesian grid the items are <code class="docutils literal notranslate"><span class="pre">Sample</span></code>s on the grid of
+<code class="docutils literal notranslate"><span class="pre">grid_shape</span></code>. With <code class="docutils literal notranslate"><span class="pre">full_trajectory_mode=True</span></code>, each item is a whole trajectory,
+with the first <span class="math notranslate nohighlight">\(n_\text{in}\)</span> frames as input and the other frames as output. The
+dataset exposes the <code class="docutils literal notranslate"><span class="pre">sample_trajectory_indices</span></code> and <code class="docutils literal notranslate"><span class="pre">sample_window_indices</span></code> used
+by the evaluation.</p>
+</section>
+<section id="datamodule-and-cli">
+<h2>Datamodule and CLI<a class="headerlink" href="#datamodule-and-cli" title="Link to this heading">#</a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">autocast.data.hf_dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">SpatioTemporalHFDataModule</span>
+
+<span class="n">datamodule</span> <span class="o">=</span> <span class="n">SpatioTemporalHFDataModule</span><span class="p">(</span>
+    <span class="n">repo_id</span><span class="o">=</span><span class="s2">&quot;alan-turing-aiphys/aiphys-datasets&quot;</span><span class="p">,</span>
+    <span class="n">config</span><span class="o">=</span><span class="s2">&quot;ds1_galewsky_sample&quot;</span><span class="p">,</span>
+    <span class="n">n_steps_input</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="n">n_steps_output</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+    <span class="n">batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">batch</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">datamodule</span><span class="o">.</span><span class="n">train_dataloader</span><span class="p">()))</span>
+</pre></div>
+</div>
+<p>The splits are <code class="docutils literal notranslate"><span class="pre">train</span></code>, <code class="docutils literal notranslate"><span class="pre">validation</span></code> and <code class="docutils literal notranslate"><span class="pre">test</span></code> of the configuration or, with
+<code class="docutils literal notranslate"><span class="pre">data_path</span></code> in place of <code class="docutils literal notranslate"><span class="pre">repo_id</span></code> and <code class="docutils literal notranslate"><span class="pre">config</span></code>, the parquet files in the
+<code class="docutils literal notranslate"><span class="pre">train</span></code>, <code class="docutils literal notranslate"><span class="pre">valid</span></code> and <code class="docutils literal notranslate"><span class="pre">test</span></code> folders of a local directory. As in
+<code class="docutils literal notranslate"><span class="pre">SpatioTemporalDataModule</span></code>, the training loader shuffles its windows,
+<code class="docutils literal notranslate"><span class="pre">rollout_val_dataloader</span></code> gives whole trajectories of the training split and
+<code class="docutils literal notranslate"><span class="pre">rollout_test_dataloader</span></code> whole trajectories of the test split. The datasets are
+map-style, so under DDP Lightning replaces the sampler of the training loader by
+a <code class="docutils literal notranslate"><span class="pre">DistributedSampler</span></code>, and each process reads its own share of the windows,
+shuffled again at every epoch.</p>
+<p>The CLI builds the same datamodule from <code class="docutils literal notranslate"><span class="pre">configs/datamodule/ds1_galewsky.yaml</span></code>.
+<code class="docutils literal notranslate"><span class="pre">datamodule=ds1_galewsky</span></code> selects this configuration,
+<code class="docutils literal notranslate"><span class="pre">datamodule.config=ds1_galewsky_sample</span></code> the sample, and
+<code class="docutils literal notranslate"><span class="pre">datamodule.repo_id=null</span> <span class="pre">datamodule.config=null</span> <span class="pre">datamodule.data_path=/scratch/aiphys/ds1_galewsky</span></code>
+a local folder.</p>
+<p id="module-autocast.data.hf_dataset">Parquet trajectories, one row per trajectory, read with Hugging Face datasets.</p>
+<p>A row holds one trajectory: <code class="docutils literal notranslate"><span class="pre">fields</span></code> (T, G, C) with the grid flattened to G,
+<code class="docutils literal notranslate"><span class="pre">grid_type</span></code>, <code class="docutils literal notranslate"><span class="pre">grid_shape</span></code>, which restores G to the grid, and optionally
+<code class="docutils literal notranslate"><span class="pre">constant_fields</span></code> (G, C_const) and <code class="docutils literal notranslate"><span class="pre">constant_scalars</span></code> (S,). The feature of
+<code class="docutils literal notranslate"><span class="pre">fields</span></code> is <code class="docutils literal notranslate"><span class="pre">Array3D(shape=(T,</span> <span class="pre">G,</span> <span class="pre">C))</span></code>, so the number of frames is known from the
+schema. <code class="docutils literal notranslate"><span class="pre">HFTrajectoryDataset</span></code> indexes the windows of the trajectories of a split in
+the Arrow copy written by <code class="docutils literal notranslate"><span class="pre">download</span></code>, as <code class="docutils literal notranslate"><span class="pre">SpatioTemporalDataset</span></code> does for a
+<code class="docutils literal notranslate"><span class="pre">.pt</span></code> file, and <code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule</span></code> builds the splits and loaders, as
+<code class="docutils literal notranslate"><span class="pre">SpatioTemporalDataModule</span></code> does.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="autocast.data.hf_dataset.HFTrajectoryDataset">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">HFTrajectoryDataset</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">repo_id=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">split='train'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">parquet_path=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_steps_input=1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_steps_output=1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stride=1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start_frame=0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">channel_idxs=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trajectories=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">full_trajectory_mode=False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">autoencoder_mode=False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dtype=torch.float32</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">use_normalization=False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">normalization_type=&lt;class</span> <span class="pre">'the_well.data.normalization.ZScoreNormalization'&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">normalization_path=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">normalization_stats=None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/autocast/data/hf_dataset.html#HFTrajectoryDataset"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#autocast.data.hf_dataset.HFTrajectoryDataset" title="Link to this definition">#</a></dt>
+<dd><p>The windows of the trajectories of a split, read from the Arrow copy.</p>
+<p>The rows come from <code class="docutils literal notranslate"><span class="pre">config</span></code> of the dataset repo <code class="docutils literal notranslate"><span class="pre">repo_id</span></code> for <code class="docutils literal notranslate"><span class="pre">split</span></code>, or from
+<code class="docutils literal notranslate"><span class="pre">parquet_path</span></code>, a path, a glob or a list of them. <code class="docutils literal notranslate"><span class="pre">load_dataset</span></code> reads the Arrow
+copy of the files, written by <code class="docutils literal notranslate"><span class="pre">download</span></code> or on first use, as a memory map. Item
+<code class="docutils literal notranslate"><span class="pre">i</span></code> is window <code class="docutils literal notranslate"><span class="pre">i</span> <span class="pre">%</span> <span class="pre">windows_per_trajectory</span></code> of trajectory
+<code class="docutils literal notranslate"><span class="pre">i</span> <span class="pre">//</span> <span class="pre">windows_per_trajectory</span></code>, and reads only the frames of that window. The
+options follow <code class="docutils literal notranslate"><span class="pre">SpatioTemporalDataset</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>repo_id</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>) – Dataset repo on the Hugging Face Hub.</p></li>
+<li><p><strong>config</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>) – Configuration of the repo.</p></li>
+<li><p><strong>split</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Split of the configuration.</p></li>
+<li><p><strong>parquet_path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence" title="(in Python v3.15)"><em>Sequence</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>] </em><em>| </em><em>None</em>) – Parquet files, as a path, a glob or a list of them.</p></li>
+<li><p><strong>n_steps_input</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Number of input frames.</p></li>
+<li><p><strong>n_steps_output</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Number of output frames.</p></li>
+<li><p><strong>stride</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Frames between the starts of two windows.</p></li>
+<li><p><strong>start_frame</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Leading frames removed from every trajectory.</p></li>
+<li><p><strong>channel_idxs</strong> (<a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence" title="(in Python v3.15)"><em>Sequence</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>] </em><em>| </em><em>None</em>) – Channels kept.</p></li>
+<li><p><strong>trajectories</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em> | </em><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence" title="(in Python v3.15)"><em>Sequence</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>] </em><em>| </em><em>None</em>) – Trajectories kept: a count (the first N) or row indices.</p></li>
+<li><p><strong>full_trajectory_mode</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Whether each item is a whole trajectory, with the first
+<code class="docutils literal notranslate"><span class="pre">n_steps_input</span></code> frames as input and the other frames as output.</p></li>
+<li><p><strong>autoencoder_mode</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Whether each item is one frame, as input and output.</p></li>
+<li><p><strong>dtype</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/tensor_attributes.html#torch.dtype" title="(in PyTorch v2.15)"><em>dtype</em></a>) – Data type of the tensors.</p></li>
+<li><p><strong>use_normalization</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Whether to normalize the fields.</p></li>
+<li><p><strong>normalization_type</strong> (<a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" title="(in Python v3.15)"><em>Callable</em></a><em>[</em><em>[</em><em>...</em><em>]</em><em>, </em><em>ZScoreNormalization</em><em> | </em><em>RMSNormalization</em><em>] </em><em>| </em><em>None</em>) – Normalization class.</p></li>
+<li><p><strong>normalization_path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>) – Statistics file (yaml).</p></li>
+<li><p><strong>normalization_stats</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em> | </em><em>DictConfig</em><em> | </em><em>None</em>) – Statistics, in place of <code class="docutils literal notranslate"><span class="pre">normalization_path</span></code>.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="autocast.data.hf_dataset.download">
+<span class="sig-name descname"><span class="pre">download</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">repo_id</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">num_proc</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">writer_batch_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">5</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/autocast/data/hf_dataset.html#download"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#autocast.data.hf_dataset.download" title="Link to this definition">#</a></dt>
+<dd><p>Download a configuration and write its Arrow copy, for fast later loads.</p>
+<p>Without <code class="docutils literal notranslate"><span class="pre">path</span></code>, the files go to the Hugging Face cache and later runs load
+<code class="docutils literal notranslate"><span class="pre">repo_id</span></code> and <code class="docutils literal notranslate"><span class="pre">config</span></code>. With <code class="docutils literal notranslate"><span class="pre">path</span></code>, the files of the configuration go under
+<code class="docutils literal notranslate"><span class="pre">path</span></code> with their repo layout, and the returned folder is the <code class="docutils literal notranslate"><span class="pre">data_path</span></code> of
+later runs: its <code class="docutils literal notranslate"><span class="pre">train</span></code>, <code class="docutils literal notranslate"><span class="pre">valid</span></code> and <code class="docutils literal notranslate"><span class="pre">test</span></code> folders are loaded once here.
+One <code class="docutils literal notranslate"><span class="pre">path</span></code> holds the files of one configuration. <code class="docutils literal notranslate"><span class="pre">writer_batch_size</span></code> rows are
+held in memory before they are written to the Arrow copy; without it, <code class="docutils literal notranslate"><span class="pre">datasets</span></code>
+holds 1000 rows, more than the memory of a 12 GB machine for ds1.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>repo_id</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>)</p></li>
+<li><p><strong>config</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>)</p></li>
+<li><p><strong>path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>)</p></li>
+<li><p><strong>num_proc</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em> | </em><em>None</em>)</p></li>
+<li><p><strong>writer_batch_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>)</p></li>
+</ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)">str</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="autocast.data.hf_dataset.SpatioTemporalHFDataModule">
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">SpatioTemporalHFDataModule</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">repo_id=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">data_path=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_steps_input=1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_steps_output=1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stride=1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size=4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">use_normalization=False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">normalization_type=&lt;class</span> <span class="pre">'the_well.data.normalization.ZScoreNormalization'&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">autoencoder_mode=False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">full_trajectory_mode=False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">num_workers=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">normalization_path=None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/autocast/data/hf_dataset.html#SpatioTemporalHFDataModule"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule" title="Link to this definition">#</a></dt>
+<dd><p>DataModule over parquet trajectories, from a dataset repo or a local folder.</p>
+<p>The splits are <code class="docutils literal notranslate"><span class="pre">train</span></code>, <code class="docutils literal notranslate"><span class="pre">validation</span></code> and <code class="docutils literal notranslate"><span class="pre">test</span></code> of <code class="docutils literal notranslate"><span class="pre">config</span></code> of the dataset
+repo <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>, or the parquet files in the <code class="docutils literal notranslate"><span class="pre">train</span></code>, <code class="docutils literal notranslate"><span class="pre">valid</span></code> and <code class="docutils literal notranslate"><span class="pre">test</span></code>
+folders of <code class="docutils literal notranslate"><span class="pre">data_path</span></code>. <code class="docutils literal notranslate"><span class="pre">data_path</span></code> excludes <code class="docutils literal notranslate"><span class="pre">repo_id</span></code> and <code class="docutils literal notranslate"><span class="pre">config</span></code>. As in
+<code class="docutils literal notranslate"><span class="pre">SpatioTemporalDataModule</span></code>, the training, validation and test datasets are the
+windows of their split, and the rollout datasets are the whole trajectories of the
+training split for validation and of the test split for testing. With
+<code class="docutils literal notranslate"><span class="pre">full_trajectory_mode</span></code>, the training, validation and test datasets give whole
+trajectories too, as for <code class="docutils literal notranslate"><span class="pre">cache-latents</span></code>. The training
+loader shuffles its windows, and Lightning replaces its sampler by a
+<code class="docutils literal notranslate"><span class="pre">DistributedSampler</span></code> under DDP.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>repo_id</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>)</p></li>
+<li><p><strong>config</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>)</p></li>
+<li><p><strong>data_path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>)</p></li>
+<li><p><strong>n_steps_input</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>)</p></li>
+<li><p><strong>n_steps_output</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>)</p></li>
+<li><p><strong>stride</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>)</p></li>
+<li><p><strong>batch_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>)</p></li>
+<li><p><strong>use_normalization</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>)</p></li>
+<li><p><strong>normalization_type</strong> (<a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" title="(in Python v3.15)"><em>Callable</em></a><em>[</em><em>[</em><em>...</em><em>]</em><em>, </em><em>ZScoreNormalization</em><em> | </em><em>RMSNormalization</em><em>] </em><em>| </em><em>None</em>)</p></li>
+<li><p><strong>autoencoder_mode</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>)</p></li>
+<li><p><strong>full_trajectory_mode</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>)</p></li>
+<li><p><strong>num_workers</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em> | </em><em>None</em>)</p></li>
+<li><p><strong>normalization_path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><em>None</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="autocast.data.hf_dataset.SpatioTemporalHFDataModule.train_dataloader">
+<span class="sig-name descname"><span class="pre">train_dataloader</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/autocast/data/hf_dataset.html#SpatioTemporalHFDataModule.train_dataloader"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.train_dataloader" title="Link to this definition">#</a></dt>
+<dd><p>DataLoader for training.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.pytorch.org/docs/stable/data.html#torch.utils.data.DataLoader" title="(in PyTorch v2.15)"><em>DataLoader</em></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="autocast.data.hf_dataset.SpatioTemporalHFDataModule.val_dataloader">
+<span class="sig-name descname"><span class="pre">val_dataloader</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/autocast/data/hf_dataset.html#SpatioTemporalHFDataModule.val_dataloader"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.val_dataloader" title="Link to this definition">#</a></dt>
+<dd><p>DataLoader for validation.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.pytorch.org/docs/stable/data.html#torch.utils.data.DataLoader" title="(in PyTorch v2.15)"><em>DataLoader</em></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="autocast.data.hf_dataset.SpatioTemporalHFDataModule.test_dataloader">
+<span class="sig-name descname"><span class="pre">test_dataloader</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/autocast/data/hf_dataset.html#SpatioTemporalHFDataModule.test_dataloader"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.test_dataloader" title="Link to this definition">#</a></dt>
+<dd><p>DataLoader for testing.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.pytorch.org/docs/stable/data.html#torch.utils.data.DataLoader" title="(in PyTorch v2.15)"><em>DataLoader</em></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="autocast.data.hf_dataset.SpatioTemporalHFDataModule.rollout_val_dataloader">
+<span class="sig-name descname"><span class="pre">rollout_val_dataloader</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">batch_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/autocast/data/hf_dataset.html#SpatioTemporalHFDataModule.rollout_val_dataloader"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.rollout_val_dataloader" title="Link to this definition">#</a></dt>
+<dd><p>DataLoader for full trajectory rollouts on the training split.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>batch_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em> | </em><em>None</em>)</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.pytorch.org/docs/stable/data.html#torch.utils.data.DataLoader" title="(in PyTorch v2.15)"><em>DataLoader</em></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="autocast.data.hf_dataset.SpatioTemporalHFDataModule.rollout_test_dataloader">
+<span class="sig-name descname"><span class="pre">rollout_test_dataloader</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">batch_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/autocast/data/hf_dataset.html#SpatioTemporalHFDataModule.rollout_test_dataloader"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.rollout_test_dataloader" title="Link to this definition">#</a></dt>
+<dd><p>DataLoader for full trajectory rollouts on test data.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>batch_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em> | </em><em>None</em>)</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.pytorch.org/docs/stable/data.html#torch.utils.data.DataLoader" title="(in PyTorch v2.15)"><em>DataLoader</em></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+</section>
+
+    <script type="text/x-thebe-config">
+    {
+        requestKernel: true,
+        binderOptions: {
+            repo: "binder-examples/jupyter-stacks-datascience",
+            ref: "master",
+        },
+        codeMirrorConfig: {
+            theme: "abcdef",
+            mode: "python"
+        },
+        kernelOptions: {
+            name: "python3",
+            path: "./reference/data"
+        },
+        predefinedOutput: true
+    }
+    </script>
+    <script>kernelName = 'python3'</script>
+
+                </article>
+              
+
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="dataset.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">autocast.data.dataset</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="encoded_dataset.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">autocast.data.encoded_dataset</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item"><div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> Contents
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#expected-format">Expected format</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#downloading-and-preparing-a-dataset-once">Downloading and preparing a dataset once</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#loading-a-split">Loading a split</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#datamodule-and-cli">Datamodule and CLI</a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.HFTrajectoryDataset"><code class="docutils literal notranslate"><span class="pre">HFTrajectoryDataset</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.download"><code class="docutils literal notranslate"><span class="pre">download()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.train_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.train_dataloader()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.val_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.val_dataloader()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.test_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.test_dataloader()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.rollout_val_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.rollout_val_dataloader()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#autocast.data.hf_dataset.SpatioTemporalHFDataModule.rollout_test_dataloader"><code class="docutils literal notranslate"><span class="pre">SpatioTemporalHFDataModule.rollout_test_dataloader()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+  </nav></div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+<div class="bd-footer-content__inner container">
+  
+  <div class="footer-item">
+    
+<p class="component-author">
+By AI for Physical Systems Team at The Alan Turing Institute
+</p>
+
+  </div>
+  
+  <div class="footer-item">
+    
+
+  </div>
+  
+  <div class="footer-item">
+    
+  </div>
+  
+  <div class="footer-item">
+    
+<div class="extra_footer">
+  Copyright &copy; 2026
+
+</div>
+  </div>
+  
+</div>
+          </footer>
+        
+
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf"></script>
+<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf"></script>
+
+  <footer class="bd-footer">
+  </footer>
+  </body>
+</html>
