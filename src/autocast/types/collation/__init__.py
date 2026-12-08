@@ -2,14 +2,25 @@ from collections.abc import Sequence
 
 import torch
 
-from autocast.types.batch import Batch, EncodedBatch, EncodedSample, Sample
+from autocast.types.batch import (
+    AbstractBatch,
+    AbstractSample,
+    EncodedBatch,
+    EncodedSample,
+)
 from autocast.types.types import Tensor
 
 
-def collate_batches(samples: Sequence[Sample]) -> Batch:
-    """Stack a sequence of `Batch` instances along the batch dimension."""
+def collate_batches(samples: Sequence[AbstractSample]) -> AbstractBatch:
+    """Stack compatible samples and let the first sample construct the batch."""
     if len(samples) == 0:
         msg = "collate_batches expects at least one sample"
+        raise ValueError(msg)
+
+    keys = {sample.collation_key() for sample in samples}
+    if len(keys) > 1:
+        names = sorted(str(key) for key in keys)
+        msg = f"collate_batches got samples on different grids or batch types: {names}"
         raise ValueError(msg)
 
     def _stack_optional(getter: str) -> Tensor | None:
@@ -27,7 +38,7 @@ def collate_batches(samples: Sequence[Sample]) -> Batch:
     constant_fields = _stack_optional("constant_fields")
     boundary_conditions = _stack_optional("boundary_conditions")
 
-    return Batch(
+    return samples[0].make_batch(
         input_fields=input_fields,
         output_fields=output_fields,
         constant_scalars=constant_scalars,

@@ -1,4 +1,6 @@
+import warnings
 from collections.abc import Callable, Sequence
+from itertools import pairwise
 from typing import Any, Literal
 
 import h5py
@@ -10,11 +12,112 @@ from the_well.data.normalization import RMSNormalization, ZScoreNormalization
 from torch.utils.data import Dataset
 
 from autocast.data.metadata import Metadata
-from autocast.types import Sample
+from autocast.types import GridType, Sample, SphericalSample
+
+
+def _parse_grid_type(value: object) -> GridType | None:
+    """Grid on the sphere named by a payload, or None for a Cartesian payload.
+
+    A payload without ``grid_type``, or with ``"cartesian"``, gives plain samples.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        msg = f"grid_type must be a string, got {type(value).__name__}."
+        raise TypeError(msg)
+    try:
+        grid_type = GridType(value)
+    except ValueError as error:
+        names = ", ".join(member.value for member in GridType)
+        msg = f"Unknown grid_type {value!r}; expected one of: {names}."
+        raise ValueError(msg) from error
+    return None if grid_type == GridType.CARTESIAN else grid_type
+
+
+def _as_index(indices: Sequence[int], size: int) -> slice | list[int]:
+    """Return indices along an axis of length ``size`` as a slice when possible.
+
+    Indices that form an ascending run with a constant step become a slice, which
+    selects a view: a memory-mapped tensor is then not read. Other indices stay a
+    list, and indexing with it copies the selected entries.
+    """
+    positions = []
+    for index in indices:
+        if not -size <= index < size:
+            msg = f"Index {index} is out of range for an axis of length {size}."
+            raise IndexError(msg)
+        positions.append(index + size if index < 0 else index)
+    if len(positions) == 1:
+        return slice(positions[0], positions[0] + 1)
+    if len(positions) > 1:
+        step = positions[1] - positions[0]
+        if step > 0 and all(
+            later - earlier == step for earlier, later in pairwise(positions)
+        ):
+            return slice(positions[0], positions[-1] + 1, step)
+    return positions
 
 
 class BatchMixin:
-    """A mixin class to provide Batch conversion functionality."""
+    """A mixin class to provide normalisation and Batch conversion functionality."""
+
+    use_normalization: bool
+    normalization_type: Callable[..., ZScoreNormalization | RMSNormalization] | None
+    normalization_path: str | None
+    norm: ZScoreNormalization | RMSNormalization | None
+
+    def set_up_normalization(self, channel_idxs: Sequence[int] | None = None):
+        """Set up normalizer (`None` if `self.use_normalization = False`).
+
+        With ``channel_idxs``, the core field names of the normalizer keep the selected
+        channels only, in the order of the selection.
+        """
+        if self.use_normalization and self.normalization_type:
+            # TODO: consider checking if only stats dict or path is provided
+            if self.normalization_stats is None:
+                if self.normalization_path is None:
+                    msg = (
+                        "Normalization data path must be provided when "
+                        "`use_normalization` is True and `normalization_stats` "
+                        "are not provided."
+                    )
+                    raise ValueError(msg)
+
+                with open(self.normalization_path) as f:
+                    self.normalization_stats = yaml.safe_load(f)
+
+            self.norm = self.normalization_type(
+                self.normalization_stats.get("stats", {}),
+                self.normalization_stats.get("core_field_names", []),
+                self.normalization_stats.get("constant_field_names", []),
+            )
+        else:
+            self.norm = None
+
+        if channel_idxs is not None and self.norm is not None:
+            self.norm.core_field_names = [
+                self.norm.core_field_names[i] for i in channel_idxs
+            ]
+            self.norm._precompute_flattened_stats()
+
+    def normalize_channels(self, fields: torch.Tensor) -> torch.Tensor:
+        """Normalize each channel of ``fields`` (..., C) by ``self.norm``.
+
+        The channels follow the field names of the normalizer: core fields, then
+        constant fields. Without field names, ``fields`` is returned unchanged.
+        """
+        assert self.norm is not None
+        # TODO: assumes that channels are in same order as field names
+        field_names = self.norm.core_field_names + self.norm.core_constant_field_names
+        if not field_names:
+            return fields
+        return torch.stack(
+            [
+                self.norm.normalize(fields[..., i], field_name)
+                for i, field_name in enumerate(field_names)
+            ],
+            dim=-1,
+        )
 
     @staticmethod
     def to_sample(data: dict) -> Sample:
@@ -25,6 +128,27 @@ class BatchMixin:
             constant_scalars=data.get("constant_scalars"),
             constant_fields=data.get("constant_fields"),
             boundary_conditions=data.get("boundary_conditions"),
+        )
+
+    @staticmethod
+    def to_spherical_sample(data: dict, grid_type: GridType) -> SphericalSample:
+        """Convert a dictionary of tensors on a grid on the sphere to a SphericalSample.
+
+        The fields arrive as (T, *grid_shape, C) and leave as (T, G, C), with the grid
+        dimensions flattened into G and their shape kept in ``grid_shape``.
+        """
+        input_fields = data["input_fields"]
+        constant_fields = data.get("constant_fields")
+        return SphericalSample(
+            input_fields=input_fields.flatten(1, -2),
+            output_fields=data["output_fields"].flatten(1, -2),
+            constant_scalars=data.get("constant_scalars"),
+            constant_fields=(
+                None if constant_fields is None else constant_fields.flatten(0, -2)
+            ),
+            boundary_conditions=data.get("boundary_conditions"),
+            grid_type=grid_type,
+            grid_shape=tuple(input_fields.shape[1:-1]),
         )
 
 
@@ -94,6 +218,8 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         self.autoencoder_mode = autoencoder_mode
         self._channel_idxs_applied = False
         self._applied_start_frame = 0
+        # Set by readers whose payload names a grid on the sphere.
+        self.grid_type: GridType | None = None
 
         if data_path is not None:
             self.read_data(data_path)
@@ -134,16 +260,10 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         self._applied_start_frame = start_frame
 
         if channel_idxs is not None and not self._channel_idxs_applied:
-            self.data = self.data[..., list(channel_idxs)]
+            self.data = self.data[..., _as_index(channel_idxs, self.data.shape[-1])]
             self._channel_idxs_applied = True
 
-        self.set_up_normalization()
-
-        if channel_idxs is not None and self.norm is not None:
-            self.norm.core_field_names = [
-                self.norm.core_field_names[i] for i in channel_idxs
-            ]
-            self.norm._precompute_flattened_stats()
+        self.set_up_normalization(channel_idxs)
 
         if autoencoder_mode and full_trajectory_mode:
             msg = "autoencoder_mode and full_trajectory_mode cannot both be True."
@@ -164,6 +284,10 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
                 )
                 raise ValueError(msg)
 
+        if stride < 1:
+            msg = f"stride must be a positive integer, got {stride!r}."
+            raise ValueError(msg)
+
         window_size = n_steps_input + n_steps_output
         if self.data.shape[1] < window_size:
             msg = (
@@ -180,73 +304,46 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         self.stride = stride
         self.channel_idxs = channel_idxs
 
-        # Destructured here
-        (
-            self.n_trajectories,
-            self.n_timesteps,
-            self.width,
-            self.height,
-            self.n_channels,
-        ) = self.data.shape
+        # Destructured here: (N, T, *grid, C), with grid (W, H) on a Cartesian grid,
+        # (nlat, nlon) on a regular grid on the sphere and (npix,) on HEALPix
+        self.n_trajectories, self.n_timesteps, *grid, self.n_channels = self.data.shape
+        if len(grid) == 2:
+            self.width, self.height = grid
 
-        # Pre-compute all subtrajectories for efficient indexing
-        self.all_input_fields = []
-        self.all_output_fields = []
-        self.all_constant_scalars = []
-        self.all_constant_fields = []
-        self.sample_trajectory_indices: list[int] = []
-        self.sample_window_indices: list[int] = []
-
-        # Create input-output pairs
-        for traj_idx in range(self.n_trajectories):
-            # Create subtrajectories for this trajectory
-            fields = (
-                self.data[traj_idx]
-                .unfold(0, self.n_steps_input + self.n_steps_output, self.stride)
-                # [num_subtrajectories, T_in + T_out, W, H, C]
-                .permute(0, -1, 1, 2, 3)
-            )
-
-            # Split into input and output
-            input_fields = fields[:, : self.n_steps_input, ...]
-            output_fields = (
-                fields[:, self.n_steps_input :, ...]
-                if not self.autoencoder_mode
-                else input_fields
-            )
-
-            # Store each subtrajectory separately
-            for sub_idx in range(input_fields.shape[0]):
-                self.sample_trajectory_indices.append(self.trajectory_indices[traj_idx])
-                self.sample_window_indices.append(sub_idx)
-                self.all_input_fields.append(
-                    input_fields[sub_idx].to(self.dtype)
-                )  # [T_in, W, H, C]
-                self.all_output_fields.append(
-                    output_fields[sub_idx].to(self.dtype)
-                )  # [T_out, W, H, C]
-
-                # Handle constant scalars
-                if self.constant_scalars is not None:
-                    self.all_constant_scalars.append(
-                        self.constant_scalars[traj_idx].to(self.dtype)
-                    )
-
-                # Handle constant fields
-                if self.constant_fields is not None:
-                    self.all_constant_fields.append(
-                        self.constant_fields[traj_idx].to(self.dtype)
-                    )
+        # Windows are indexed, not stored. Window w of a trajectory holds frames
+        # w * stride to w * stride + window_size - 1, the windows of
+        # data[t].unfold(0, window_size, stride); __getitem__ reads only its own.
+        self._window_size = window_size
+        self._windows_per_trajectory = (self.n_timesteps - window_size) // stride + 1
+        self.sample_trajectory_indices: list[int] = [
+            index
+            for index in self.trajectory_indices
+            for _ in range(self._windows_per_trajectory)
+        ]
+        self.sample_window_indices: list[int] = (
+            list(range(self._windows_per_trajectory)) * self.n_trajectories
+        )
 
         if self.verbose:
-            print(f"Created {len(self.all_input_fields)} subtrajectory samples")
-            print(f"Each input sample shape: {self.all_input_fields[0].shape}")
-            print(f"Each output sample shape: {self.all_output_fields[0].shape}")
-            print(f"Data type: {self.all_input_fields[0].dtype}")
+            frame_shape = tuple(self.data.shape[2:])
+            n_output_steps = (
+                self.n_steps_input if self.autoencoder_mode else self.n_steps_output
+            )
+            print(f"Created {len(self)} subtrajectory samples")
+            print(f"Each input sample shape: {(self.n_steps_input, *frame_shape)}")
+            print(f"Each output sample shape: {(n_output_steps, *frame_shape)}")
+            print(f"Data type: {self.dtype}")
 
     def _from_f(self, f):
         assert "data" in f, "HDF5 file must contain 'data' dataset"
-        self.data = torch.Tensor(f["data"][:]).to(self.dtype)  # type: ignore # [N, T, W, H, C]  # noqa: PGH003
+        data = f["data"]
+        # A tensor from a torch payload stays as loaded (memory-mapped by read_data),
+        # and each item converts its own window to self.dtype. HDF5 is read whole.
+        self.data = (
+            data if torch.is_tensor(data) else torch.Tensor(data[:]).to(self.dtype)  # type: ignore # [N, T, W, H, C]  # noqa: PGH003
+        )
+        if isinstance(f, dict):
+            self.grid_type = _parse_grid_type(f.get("grid_type"))
         if self.verbose:
             print(f"Loaded data shape: {self.data.shape}")
         # TODO: add the constant scalars
@@ -336,7 +433,9 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
             if missing:
                 msg = f"Unavailable trajectory indices: {missing}."
                 raise ValueError(msg)
-            selection = [positions[index] for index in selected_indices]
+            selection = _as_index(
+                [positions[index] for index in selected_indices], n_available
+            )
         else:
             msg = (
                 "trajectories must be None, a positive count or a sequence of indices."
@@ -354,19 +453,33 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         """Read data.
 
         By default assumes HDF5 format in `data_path` with correct shape and fields.
+        HDF5 files are read whole. A `.pt` file is memory-mapped
+        (`torch.load(mmap=True)`), so each item reads only its own window; a file
+        that cannot be mapped, such as one saved without the zip format, is
+        loaded whole, with a warning.
         """
         self.data_path = data_path
         if self.data_path.endswith(".h5") or self.data_path.endswith(".hdf5"):
             with h5py.File(self.data_path, "r") as f:
                 self._from_f(f)
         if self.data_path.endswith(".pt"):
-            self._from_f(torch.load(self.data_path))
+            try:
+                payload = torch.load(self.data_path, mmap=True)
+            except RuntimeError as error:
+                warnings.warn(
+                    f"Cannot memory-map {self.data_path} ({error}); "
+                    "loading it whole into memory.",
+                    stacklevel=2,
+                )
+                payload = torch.load(self.data_path)
+            self._from_f(payload)
 
     def parse_data(self, data: dict | None):
         """Parse data from a dictionary."""
         if data is not None:
+            # A tensor is kept as given (no copy); items convert their windows.
             self.data = (
-                data["data"].to(self.dtype)
+                data["data"]
                 if torch.is_tensor(data["data"])
                 else torch.tensor(data["data"], dtype=self.dtype)
             )
@@ -375,12 +488,17 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
             self._channel_idxs_applied = bool(data.get("_channel_idxs_applied", False))
             self._applied_start_frame = data.get("_applied_start_frame", 0)
             self._preloaded_trajectory_indices = data.get("_trajectory_indices")
+            self.grid_type = _parse_grid_type(data.get("grid_type"))
             return
         msg = "No data provided to parse."
         raise ValueError(msg)
 
     def to_preloaded_data(self) -> dict[str, Any]:
-        """Return the in-memory payload accepted by ``data=`` without copying."""
+        """Return the in-memory payload accepted by ``data=`` without copying.
+
+        The grid is stored as its string, so the payload saves and loads with
+        `torch.load(weights_only=True)`.
+        """
         return {
             "data": self.data,
             "constant_scalars": self.constant_scalars,
@@ -388,81 +506,43 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
             "_channel_idxs_applied": self._channel_idxs_applied,
             "_applied_start_frame": self._applied_start_frame,
             "_trajectory_indices": self.trajectory_indices,
+            "grid_type": None if self.grid_type is None else self.grid_type.value,
         }
 
     def __len__(self):  # noqa: D105
-        return len(self.all_input_fields)
+        return self.n_trajectories * self._windows_per_trajectory
 
     def __getitem__(self, idx):
-        """Get item at index."""
-        input_fields = self.all_input_fields[idx]
+        """Get item at index, reading only the frames of its window."""
+        if idx < 0:
+            idx += len(self)
+        if not 0 <= idx < len(self):
+            raise IndexError(idx)
+        trajectory, window = divmod(idx, self._windows_per_trajectory)
+        start = window * self.stride
+        # The frames of this window, a view of the data when the dtype matches.
+        # collate_batches stacks the items into new tensors, so no copy is needed.
+        fields = self.data[trajectory, start : start + self._window_size].to(self.dtype)
+        input_fields = fields[: self.n_steps_input]
         output_fields = (
-            input_fields if self.autoencoder_mode else self.all_output_fields[idx]
+            input_fields if self.autoencoder_mode else fields[self.n_steps_input :]
         )
         if self.use_normalization and self.norm is not None:
-            field_names = (
-                self.norm.core_field_names + self.norm.core_constant_field_names
-            )
-
-            # Normalize each channel separately
-            input_fields_list = []
-            output_fields_list = []
-
-            # TODO: assumes that channels are in same order as field names
-            for i, field_name in enumerate(field_names):
-                input_channel = input_fields[..., i]
-                output_channel = output_fields[..., i]
-
-                # Normalize and add channel dim back
-                input_normalized = self.norm.normalize(
-                    input_channel, field_name
-                ).unsqueeze(-1)
-                output_normalized = self.norm.normalize(
-                    output_channel, field_name
-                ).unsqueeze(-1)
-
-                input_fields_list.append(input_normalized)
-                output_fields_list.append(output_normalized)
-
-            # Concatenate back along channel dimension
-            if input_fields_list:
-                input_fields = torch.cat(input_fields_list, dim=-1)
-                output_fields = torch.cat(output_fields_list, dim=-1)
+            input_fields = self.normalize_channels(input_fields)
+            output_fields = self.normalize_channels(output_fields)
 
         item = {
             "input_fields": input_fields,
             "output_fields": output_fields,
         }
-        if len(self.all_constant_scalars) > 0:
-            item["constant_scalars"] = self.all_constant_scalars[idx]
-        if len(self.all_constant_fields) > 0:
-            item["constant_fields"] = self.all_constant_fields[idx]
+        if self.constant_scalars is not None:
+            item["constant_scalars"] = self.constant_scalars[trajectory].to(self.dtype)
+        if self.constant_fields is not None:
+            item["constant_fields"] = self.constant_fields[trajectory].to(self.dtype)
 
-        return self.to_sample(item)
-
-    def set_up_normalization(self):
-        """Set up normalizer (`None` if `self.use_normalization = False`)."""
-        if self.use_normalization and self.normalization_type:
-            # TODO: consider checking if only stats dict or path is provided
-            if self.normalization_stats is None:
-                if self.normalization_path is None:
-                    msg = (
-                        "Normalization data path must be provided when "
-                        "`use_normalization` is True and `normalization_stats` "
-                        "are not provided."
-                    )
-                    raise ValueError(msg)
-
-                with open(self.normalization_path) as f:
-                    self.normalization_stats = yaml.safe_load(f)
-
-            self.norm = self.normalization_type(
-                self.normalization_stats.get("stats", {}),
-                self.normalization_stats.get("core_field_names", []),
-                self.normalization_stats.get("constant_field_names", []),
-            )
-        else:
-            self.norm = None
+        if self.grid_type is None:
+            return self.to_sample(item)
+        return self.to_spherical_sample(item, self.grid_type)
 
 
 class ReactionDiffusionDataset(SpatioTemporalDataset):
@@ -486,7 +566,7 @@ class ReactionDiffusionDataset(SpatioTemporalDataset):
             n_files=0,
             n_trajectories_per_file=[],
             n_steps_per_trajectory=[self.data.shape[1]] * self.data.shape[0],
-            grid_type="cartesian",
+            grid_type=GridType.CARTESIAN,
         )
 
 
@@ -511,7 +591,7 @@ class AdvectionDiffusionDataset(SpatioTemporalDataset):
             n_files=0,
             n_trajectories_per_file=[],
             n_steps_per_trajectory=[self.data.shape[1]] * self.data.shape[0],
-            grid_type="cartesian",
+            grid_type=GridType.CARTESIAN,
         )
 
 
@@ -539,7 +619,7 @@ class BOUTDataset(SpatioTemporalDataset):
             n_files=0,
             n_trajectories_per_file=[],
             n_steps_per_trajectory=[self.data.shape[1]] * self.data.shape[0],
-            grid_type="cartesian",
+            grid_type=GridType.CARTESIAN,
         )
 
 
