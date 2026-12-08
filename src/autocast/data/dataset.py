@@ -59,7 +59,65 @@ def _as_index(indices: Sequence[int], size: int) -> slice | list[int]:
 
 
 class BatchMixin:
-    """A mixin class to provide Batch conversion functionality."""
+    """A mixin class to provide normalisation and Batch conversion functionality."""
+
+    use_normalization: bool
+    normalization_type: Callable[..., ZScoreNormalization | RMSNormalization] | None
+    normalization_path: str | None
+    norm: ZScoreNormalization | RMSNormalization | None
+
+    def set_up_normalization(self, channel_idxs: Sequence[int] | None = None):
+        """Set up normalizer (`None` if `self.use_normalization = False`).
+
+        With ``channel_idxs``, the core field names of the normalizer keep the selected
+        channels only, in the order of the selection.
+        """
+        if self.use_normalization and self.normalization_type:
+            # TODO: consider checking if only stats dict or path is provided
+            if self.normalization_stats is None:
+                if self.normalization_path is None:
+                    msg = (
+                        "Normalization data path must be provided when "
+                        "`use_normalization` is True and `normalization_stats` "
+                        "are not provided."
+                    )
+                    raise ValueError(msg)
+
+                with open(self.normalization_path) as f:
+                    self.normalization_stats = yaml.safe_load(f)
+
+            self.norm = self.normalization_type(
+                self.normalization_stats.get("stats", {}),
+                self.normalization_stats.get("core_field_names", []),
+                self.normalization_stats.get("constant_field_names", []),
+            )
+        else:
+            self.norm = None
+
+        if channel_idxs is not None and self.norm is not None:
+            self.norm.core_field_names = [
+                self.norm.core_field_names[i] for i in channel_idxs
+            ]
+            self.norm._precompute_flattened_stats()
+
+    def normalize_channels(self, fields: torch.Tensor) -> torch.Tensor:
+        """Normalize each channel of ``fields`` (..., C) by ``self.norm``.
+
+        The channels follow the field names of the normalizer: core fields, then
+        constant fields. Without field names, ``fields`` is returned unchanged.
+        """
+        assert self.norm is not None
+        # TODO: assumes that channels are in same order as field names
+        field_names = self.norm.core_field_names + self.norm.core_constant_field_names
+        if not field_names:
+            return fields
+        return torch.stack(
+            [
+                self.norm.normalize(fields[..., i], field_name)
+                for i, field_name in enumerate(field_names)
+            ],
+            dim=-1,
+        )
 
     @staticmethod
     def to_sample(data: dict) -> Sample:
@@ -205,13 +263,7 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
             self.data = self.data[..., _as_index(channel_idxs, self.data.shape[-1])]
             self._channel_idxs_applied = True
 
-        self.set_up_normalization()
-
-        if channel_idxs is not None and self.norm is not None:
-            self.norm.core_field_names = [
-                self.norm.core_field_names[i] for i in channel_idxs
-            ]
-            self.norm._precompute_flattened_stats()
+        self.set_up_normalization(channel_idxs)
 
         if autoencoder_mode and full_trajectory_mode:
             msg = "autoencoder_mode and full_trajectory_mode cannot both be True."
@@ -476,34 +528,8 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
             input_fields if self.autoencoder_mode else fields[self.n_steps_input :]
         )
         if self.use_normalization and self.norm is not None:
-            field_names = (
-                self.norm.core_field_names + self.norm.core_constant_field_names
-            )
-
-            # Normalize each channel separately
-            input_fields_list = []
-            output_fields_list = []
-
-            # TODO: assumes that channels are in same order as field names
-            for i, field_name in enumerate(field_names):
-                input_channel = input_fields[..., i]
-                output_channel = output_fields[..., i]
-
-                # Normalize and add channel dim back
-                input_normalized = self.norm.normalize(
-                    input_channel, field_name
-                ).unsqueeze(-1)
-                output_normalized = self.norm.normalize(
-                    output_channel, field_name
-                ).unsqueeze(-1)
-
-                input_fields_list.append(input_normalized)
-                output_fields_list.append(output_normalized)
-
-            # Concatenate back along channel dimension
-            if input_fields_list:
-                input_fields = torch.cat(input_fields_list, dim=-1)
-                output_fields = torch.cat(output_fields_list, dim=-1)
+            input_fields = self.normalize_channels(input_fields)
+            output_fields = self.normalize_channels(output_fields)
 
         item = {
             "input_fields": input_fields,
@@ -517,30 +543,6 @@ class SpatioTemporalDataset(Dataset, BatchMixin):
         if self.grid_type is None:
             return self.to_sample(item)
         return self.to_spherical_sample(item, self.grid_type)
-
-    def set_up_normalization(self):
-        """Set up normalizer (`None` if `self.use_normalization = False`)."""
-        if self.use_normalization and self.normalization_type:
-            # TODO: consider checking if only stats dict or path is provided
-            if self.normalization_stats is None:
-                if self.normalization_path is None:
-                    msg = (
-                        "Normalization data path must be provided when "
-                        "`use_normalization` is True and `normalization_stats` "
-                        "are not provided."
-                    )
-                    raise ValueError(msg)
-
-                with open(self.normalization_path) as f:
-                    self.normalization_stats = yaml.safe_load(f)
-
-            self.norm = self.normalization_type(
-                self.normalization_stats.get("stats", {}),
-                self.normalization_stats.get("core_field_names", []),
-                self.normalization_stats.get("constant_field_names", []),
-            )
-        else:
-            self.norm = None
 
 
 class ReactionDiffusionDataset(SpatioTemporalDataset):

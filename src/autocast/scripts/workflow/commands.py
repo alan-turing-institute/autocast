@@ -14,6 +14,7 @@ import pandas as pd
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
+from autocast.data.hf_dataset import download
 from autocast.scripts.utils import get_default_config_path, resolve_work_dir
 from autocast.scripts.workflow.constants import (
     BENCHMARK_MODULE,
@@ -900,6 +901,30 @@ def train_eval_single_job_command(
         runtime_typechecking=runtime_typechecking,
     )
     return final_work_dir, resolved_run_id
+
+
+def download_command(
+    *,
+    overrides: list[str],
+    path: str | None,
+    num_proc: int | None,
+    writer_batch_size: int,
+) -> None:
+    """Download the Hugging Face configuration of a datamodule, with its Arrow copy."""
+    with initialize_config_dir(config_dir=get_default_config_path(), version_base=None):
+        config = compose(config_name="encoder_processor_decoder", overrides=overrides)
+    data_path = download(
+        config.datamodule.repo_id,
+        config.datamodule.config,
+        path=path,
+        num_proc=num_proc,
+        writer_batch_size=writer_batch_size,
+    )
+    if data_path is not None:
+        print(
+            "Load it with: datamodule.repo_id=null datamodule.config=null "
+            f"datamodule.data_path={data_path}"
+        )
 
 
 def cache_latents_command(
