@@ -1,33 +1,33 @@
-"""SpatioTemporalHFDataset reads parquet trajectories as SpatioTemporalDataset reads
-the same tensors.
+"""Loading and iterating parquet trajectories with the HF datamodule.
 
-The trajectories are written to two parquet files of three and two rows, one row per
-trajectory: fields (T, G, C) with the grid flattened, constant fields (G, C_const),
-constant scalars, grid type and grid shape.
+A local folder in the layout of aiphys-datasets (train, valid and test folders of
+parquet files, one row per trajectory) is loaded through the Arrow copy, every split
+is iterated to the end, and a DDP run on two CPU processes reads each training window
+exactly once.
 """
 
-import shutil
-from types import SimpleNamespace
-
 import datasets
+import lightning as L
+import pyarrow.parquet as pq
 import pytest
 import torch
 from hydra import compose, initialize_config_dir
-from torch.utils.data import DataLoader
 
-from autocast.data.dataset import SpatioTemporalDataset
-from autocast.data.hf_dataset import SpatioTemporalHFDataModule, SpatioTemporalHFDataset
-from autocast.scripts.data import build_datamodule
-from autocast.types import GridType, SphericalBatch, SphericalSample, collate_batches
+from autocast.data.hf_dataset import SpatioTemporalHFDataModule
+from autocast.scripts.setup import setup_datamodule
+from autocast.types import SphericalBatch
 
 GRID_SHAPE = (4, 8)
 N_POINTS = GRID_SHAPE[0] * GRID_SHAPE[1]
 N_FRAMES, N_CHANNELS, N_CONSTANT_CHANNELS, N_SCALARS = 7, 3, 2, 4
-ROWS_PER_FILE = (3, 2)
-N_TRAJECTORIES = sum(ROWS_PER_FILE)
+N_STEPS_INPUT, N_STEPS_OUTPUT, BATCH_SIZE = 1, 4, 2
+WINDOWS_PER_ROW = N_FRAMES - N_STEPS_INPUT - N_STEPS_OUTPUT + 1
+ROWS_PER_SPLIT = {"train": 4, "valid": 2, "test": 2}
 FEATURES = datasets.Features(
     {
-        "fields": datasets.Array3D(shape=(None, N_POINTS, N_CHANNELS), dtype="float32"),
+        "fields": datasets.Array3D(
+            shape=(N_FRAMES, N_POINTS, N_CHANNELS), dtype="float32"
+        ),
         "constant_fields": datasets.Array2D(
             shape=(N_POINTS, N_CONSTANT_CHANNELS), dtype="float32"
         ),
@@ -39,335 +39,183 @@ FEATURES = datasets.Features(
 
 
 @pytest.fixture
-def trajectories() -> dict[str, torch.Tensor]:
+def dataset_folder(tmp_path, monkeypatch):
+    """Split folders of random trajectories, and the fields of each split."""
+    monkeypatch.setattr(datasets.config, "HF_DATASETS_CACHE", tmp_path / "cache")
     generator = torch.Generator().manual_seed(0)
-    return {
-        "data": torch.randn(
-            N_TRAJECTORIES, N_FRAMES, *GRID_SHAPE, N_CHANNELS, generator=generator
-        ),
-        "constant_fields": torch.randn(
-            N_TRAJECTORIES, *GRID_SHAPE, N_CONSTANT_CHANNELS, generator=generator
-        ),
-        "constant_scalars": torch.randn(N_TRAJECTORIES, N_SCALARS, generator=generator),
-    }
-
-
-@pytest.fixture
-def parquet_files(tmp_path, trajectories) -> list[str]:
-    paths = []
-    first = 0
-    for index, n_rows in enumerate(ROWS_PER_FILE):
-        rows = range(first, first + n_rows)
-        path = str(tmp_path / f"shard_{index}.parquet")
-        datasets.Dataset.from_dict(
+    fields = {}
+    for split, n_rows in ROWS_PER_SPLIT.items():
+        fields[split] = torch.randn(
+            n_rows, N_FRAMES, N_POINTS, N_CHANNELS, generator=generator
+        )
+        table = datasets.Dataset.from_dict(
             {
-                "fields": [
-                    trajectories["data"][row].reshape(N_FRAMES, N_POINTS, -1).numpy()
-                    for row in rows
-                ],
-                "constant_fields": [
-                    trajectories["constant_fields"][row].reshape(N_POINTS, -1).numpy()
-                    for row in rows
-                ],
-                "constant_scalars": [
-                    trajectories["constant_scalars"][row].numpy() for row in rows
-                ],
+                "fields": list(fields[split].numpy()),
+                "constant_fields": list(
+                    torch.randn(
+                        n_rows, N_POINTS, N_CONSTANT_CHANNELS, generator=generator
+                    ).numpy()
+                ),
+                "constant_scalars": list(
+                    torch.randn(n_rows, N_SCALARS, generator=generator).numpy()
+                ),
                 "grid_type": ["legendre-gauss"] * n_rows,
                 "grid_shape": [list(GRID_SHAPE)] * n_rows,
             },
             features=FEATURES,
-        ).to_parquet(path, batch_size=1)
-        paths.append(path)
-        first += n_rows
-    return paths
-
-
-def assert_same_items(dataset, reference):
-    assert len(dataset) == len(reference)
-    for index in range(len(reference)):
-        item, expected = dataset[index], reference[index]
-        assert type(item) is SphericalSample
-        assert item.grid_type == expected.grid_type
-        assert item.grid_shape == expected.grid_shape
-        for name in (
-            "input_fields",
-            "output_fields",
-            "constant_fields",
-            "constant_scalars",
-        ):
-            torch.testing.assert_close(
-                getattr(item, name), getattr(expected, name), rtol=0, atol=0
-            )
-
-
-@pytest.mark.parametrize(
-    "options",
-    [
-        {},
-        {"n_steps_input": 2, "n_steps_output": 3, "stride": 2},
-        {"trajectories": 2},
-        {"trajectories": [3, 0]},
-        {"start_frame": 2},
-        {"channel_idxs": (2, 0)},
-        {"full_trajectory_mode": True},
-        {"autoencoder_mode": True},
-    ],
-)
-def test_items_equal_those_of_the_tensors(parquet_files, trajectories, options):
-    reference = SpatioTemporalDataset(
-        data_path=None, data={**trajectories, "grid_type": "legendre-gauss"}, **options
-    )
-    dataset = SpatioTemporalHFDataset(parquet_path=parquet_files, **options)
-
-    assert dataset.grid_type == GridType.LEGENDRE_GAUSS
-    assert_same_items(dataset, reference)
-
-
-@pytest.fixture
-def repo_with_validation_files(monkeypatch, parquet_files):
-    """Stand in for the card of a repo whose config lists the files as validation."""
-
-    def load_dataset_builder(repo_id, config):
-        assert (repo_id, config) == ("org/repo", "sample")
-        return SimpleNamespace(
-            config=SimpleNamespace(
-                name=config, data_files={"validation": parquet_files}
-            )
+        ).data.table
+        (tmp_path / "ds" / split).mkdir(parents=True)
+        pq.write_table(
+            table,
+            tmp_path / "ds" / split / "shard_0000.parquet",
+            row_group_size=1,
+            compression="zstd",
+            compression_level=1,
+            use_dictionary=False,
         )
-
-    monkeypatch.setattr(datasets, "load_dataset_builder", load_dataset_builder)
-
-
-@pytest.mark.usefixtures("repo_with_validation_files")
-def test_a_repo_config_reads_the_parquet_files_of_its_split(trajectories):
-    reference = SpatioTemporalDataset(
-        data_path=None, data={**trajectories, "grid_type": "legendre-gauss"}
-    )
-    dataset = SpatioTemporalHFDataset(
-        repo_id="org/repo", config="sample", split="validation"
-    )
-
-    assert_same_items(dataset, reference)
+    return tmp_path / "ds", fields
 
 
-@pytest.mark.usefixtures("repo_with_validation_files")
-def test_a_split_missing_from_the_config_raises():
-    with pytest.raises(ValueError, match="has no split 'test'"):
-        SpatioTemporalHFDataset(repo_id="org/repo", config="sample", split="test")
+def windows_of(fields: torch.Tensor) -> torch.Tensor:
+    """Every window of every trajectory, trajectory by trajectory: (N, w, G, C)."""
+    windows = fields.unfold(1, N_STEPS_INPUT + N_STEPS_OUTPUT, 1)
+    return windows.permute(0, 1, 4, 2, 3).flatten(0, 1)
 
 
-@pytest.mark.usefixtures("parquet_files")
-def test_a_glob_reads_the_files_in_order(trajectories, tmp_path):
-    reference = SpatioTemporalDataset(
-        data_path=None, data={**trajectories, "grid_type": "legendre-gauss"}
-    )
-    dataset = SpatioTemporalHFDataset(parquet_path=str(tmp_path / "*.parquet"))
-
-    assert_same_items(dataset, reference)
-
-
-def test_rollouts_reuse_the_loaded_rows(parquet_files, trajectories):
-    reference = SpatioTemporalDataset(
-        data_path=None,
-        data={**trajectories, "grid_type": "legendre-gauss"},
-        start_frame=1,
-        channel_idxs=(1,),
-        trajectories=[4, 1],
-    )
-    dataset = SpatioTemporalHFDataset(
-        parquet_path=parquet_files,
-        start_frame=1,
-        channel_idxs=(1,),
-        trajectories=[4, 1],
-    )
-
-    rollouts = SpatioTemporalHFDataset(
-        data_path=None,
-        data=dataset.to_preloaded_data(),
-        start_frame=1,
-        channel_idxs=(1,),
-        full_trajectory_mode=True,
-    )
-    reference_rollouts = SpatioTemporalDataset(
-        data_path=None,
-        data=reference.to_preloaded_data(),
-        start_frame=1,
-        channel_idxs=(1,),
-        full_trajectory_mode=True,
-    )
-
-    assert rollouts.trajectory_indices == [4, 1]
-    assert_same_items(rollouts, reference_rollouts)
-
-
-def test_batches_are_spherical(parquet_files):
-    dataset = SpatioTemporalHFDataset(parquet_path=parquet_files, n_steps_output=2)
-    batch = next(iter(DataLoader(dataset, batch_size=3, collate_fn=collate_batches)))
-
-    assert type(batch) is SphericalBatch
-    assert batch.input_fields.shape == (3, 1, N_POINTS, N_CHANNELS)
-    assert batch.output_fields.shape == (3, 2, N_POINTS, N_CHANNELS)
-    assert batch.constant_fields is not None
-    assert batch.constant_fields.shape == (3, N_POINTS, N_CONSTANT_CHANNELS)
-    assert batch.grid_shape == GRID_SHAPE
-
-
-@pytest.mark.parametrize(
-    ("sources", "message"),
-    [
-        ({}, "exactly one"),
-        ({"repo_id": "org/repo", "parquet_path": "a.parquet"}, "exactly one"),
-        ({"data_path": "train/data.pt"}, "exactly one"),
-        ({"parquet_path": "a.parquet", "config": "ds1"}, "config selects"),
-    ],
-)
-def test_sources_are_exclusive(sources, message):
-    with pytest.raises(ValueError, match=message):
-        SpatioTemporalHFDataset(**sources)
-
-
-@pytest.fixture
-def split_folders(tmp_path, parquet_files):
-    """Split folders of the two files: train holds rows 0-2, valid 3-4, test 0-4."""
-    root = tmp_path / "ds1"
-    for split, files in (
-        ("train", parquet_files[:1]),
-        ("valid", parquet_files[1:]),
-        ("test", parquet_files),
-    ):
-        (root / split).mkdir(parents=True)
-        for file in files:
-            shutil.copy(file, root / split)
-    return root
-
-
-@pytest.mark.parametrize(
-    ("dataset_name", "rows", "full_trajectory_mode"),
-    [
-        ("train_dataset", slice(0, 3), False),
-        ("val_dataset", slice(3, 5), False),
-        ("test_dataset", slice(0, 5), False),
-        ("rollout_val_dataset", slice(0, 3), True),
-        ("rollout_test_dataset", slice(0, 5), True),
-    ],
-)
-def test_each_dataset_of_the_datamodule_reads_its_split(
-    split_folders, trajectories, dataset_name, rows, full_trajectory_mode
-):
+def test_the_datamodule_iterates_every_window_of_each_split(dataset_folder):
+    folder, fields = dataset_folder
     datamodule = SpatioTemporalHFDataModule(
-        data_path=str(split_folders),
-        n_steps_input=2,
-        n_steps_output=3,
-        stride=2,
-        num_workers=0,
+        data_path=str(folder),
+        n_steps_input=N_STEPS_INPUT,
+        n_steps_output=N_STEPS_OUTPUT,
+        batch_size=BATCH_SIZE,
     )
-    reference = SpatioTemporalDataset(
-        data_path=None,
-        data={
-            **{name: tensor[rows] for name, tensor in trajectories.items()},
-            "grid_type": "legendre-gauss",
-        },
-        n_steps_input=2,
-        n_steps_output=3,
-        stride=2,
-        full_trajectory_mode=full_trajectory_mode,
-    )
-
-    assert_same_items(getattr(datamodule, dataset_name), reference)
-
-
-@pytest.mark.parametrize(
-    ("loader_name", "n_output_frames"),
-    [
-        ("train_dataloader", 2),
-        ("val_dataloader", 2),
-        ("test_dataloader", 2),
-        ("rollout_val_dataloader", N_FRAMES - 1),
-        ("rollout_test_dataloader", N_FRAMES - 1),
-    ],
-)
-def test_the_datamodule_loaders_give_spherical_batches(
-    split_folders, loader_name, n_output_frames
-):
-    datamodule = SpatioTemporalHFDataModule(
-        data_path=str(split_folders), n_steps_output=2, batch_size=2, num_workers=0
-    )
-    batch = next(iter(getattr(datamodule, loader_name)()))
-
-    assert type(batch) is SphericalBatch
-    assert batch.input_fields.shape == (2, 1, N_POINTS, N_CHANNELS)
-    assert batch.output_fields.shape == (2, n_output_frames, N_POINTS, N_CHANNELS)
-    assert batch.grid_shape == GRID_SHAPE
-
-
-def test_the_datamodule_reads_the_validation_split_of_a_repo(
-    monkeypatch, split_folders, trajectories
-):
-    files = {
-        split: sorted(str(path) for path in (split_folders / folder).iterdir())
-        for split, folder in (
-            ("train", "train"),
-            ("validation", "valid"),
-            ("test", "test"),
-        )
+    loaders = {
+        "train": datamodule.train_dataloader(),
+        "valid": datamodule.val_dataloader(),
+        "test": datamodule.test_dataloader(),
     }
 
-    def load_dataset_builder(repo_id, config):
-        assert (repo_id, config) == ("org/repo", "sample")
-        return SimpleNamespace(config=SimpleNamespace(name=config, data_files=files))
+    for split, loader in loaders.items():
+        batches = list(loader)
+        assert all(type(batch) is SphericalBatch for batch in batches), split
+        assert all(batch.grid_shape == GRID_SHAPE for batch in batches), split
+        windows = torch.cat(
+            [
+                torch.cat([batch.input_fields, batch.output_fields], dim=1)
+                for batch in batches
+            ]
+        )
+        expected = windows_of(fields[split])
+        if split == "train":
+            # Shuffled: the same windows, in another order
+            assert not torch.equal(windows, expected)
+            assert torch.equal(
+                torch.unique(windows.flatten(1), dim=0),
+                torch.unique(expected.flatten(1), dim=0),
+            )
+        else:
+            # Not shuffled: window by window, trajectory by trajectory
+            assert torch.equal(windows, expected), split
 
-    monkeypatch.setattr(datasets, "load_dataset_builder", load_dataset_builder)
+    rollouts = list(datamodule.rollout_test_dataloader())
+    assert torch.equal(
+        torch.cat([batch.input_fields for batch in rollouts]),
+        fields["test"][:, :N_STEPS_INPUT],
+    )
+    assert torch.equal(
+        torch.cat([batch.output_fields for batch in rollouts]),
+        fields["test"][:, N_STEPS_INPUT:],
+    )
+
+
+def test_full_trajectory_mode_gives_whole_trajectories(dataset_folder):
+    folder, fields = dataset_folder
     datamodule = SpatioTemporalHFDataModule(
-        repo_id="org/repo", config="sample", num_workers=0
-    )
-    reference = SpatioTemporalDataset(
-        data_path=None,
-        data={
-            **{name: tensor[3:] for name, tensor in trajectories.items()},
-            "grid_type": "legendre-gauss",
-        },
+        data_path=str(folder),
+        n_steps_input=N_STEPS_INPUT,
+        batch_size=BATCH_SIZE,
+        full_trajectory_mode=True,
     )
 
-    assert_same_items(datamodule.val_dataset, reference)
+    batches = list(datamodule.test_dataloader())
 
-
-def test_autoencoder_mode_has_no_rollout_loaders(split_folders):
-    datamodule = SpatioTemporalHFDataModule(
-        data_path=str(split_folders), autoencoder_mode=True, num_workers=0
+    assert torch.equal(
+        torch.cat([batch.output_fields for batch in batches]),
+        fields["test"][:, N_STEPS_INPUT:],
     )
-    batch = next(iter(datamodule.train_dataloader()))
-
-    torch.testing.assert_close(batch.output_fields, batch.input_fields)
-    with pytest.raises(RuntimeError, match="autoencoder_mode"):
-        datamodule.rollout_test_dataloader()
 
 
-@pytest.mark.parametrize(
-    ("sources", "message"),
-    [
-        ({}, "exactly one"),
-        ({"repo_id": "org/repo", "data_path": "ds1"}, "exactly one"),
-        ({"data_path": "ds1", "config": "sample"}, "config selects"),
-    ],
-)
-def test_the_datamodule_sources_are_exclusive(sources, message):
-    with pytest.raises(ValueError, match=message):
-        SpatioTemporalHFDataModule(**sources)
-
-
-def test_the_cli_builds_the_datamodule_from_its_config(REPO_ROOT, split_folders):
-    config_dir = str(REPO_ROOT / "src" / "autocast" / "configs")
-    with initialize_config_dir(version_base=None, config_dir=config_dir):
+def test_the_cli_config_loads_a_local_folder(REPO_ROOT, dataset_folder):
+    folder, fields = dataset_folder
+    with initialize_config_dir(
+        version_base=None, config_dir=str(REPO_ROOT / "src" / "autocast" / "configs")
+    ):
         cfg = compose(
             config_name="encoder_processor_decoder",
-            overrides=["datamodule=ds1_galewsky"],
+            overrides=[
+                "datamodule=ds1_galewsky",
+                "datamodule.repo_id=null",
+                "datamodule.config=null",
+                f"datamodule.data_path={folder}",
+            ],
         )
-    cfg.datamodule.repo_id = None
-    cfg.datamodule.config = None
-    cfg.datamodule.data_path = str(split_folders)
 
-    datamodule = build_datamodule(cfg)
+    datamodule, _, stats = setup_datamodule(cfg)
     batch = next(iter(datamodule.test_dataloader()))
 
-    assert type(datamodule) is SpatioTemporalHFDataModule
-    assert batch.output_fields.shape[1:] == (4, N_POINTS, N_CHANNELS)
+    assert type(stats["example_batch"]) is SphericalBatch
+    assert stats["n_steps_output"] == 4
+    assert stats["n_constant_field_channels"] == N_CONSTANT_CHANNELS
+    assert torch.equal(batch.input_fields[0, 0], fields["test"][0, 0])
+
+
+class RecordWindows(L.LightningModule):
+    """Saves the input fields of every training batch of its rank."""
+
+    def __init__(self, out_dir):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(()))
+        self.out_dir = out_dir
+        self.inputs = []
+
+    def training_step(self, batch, batch_idx):  # noqa: ARG002
+        self.inputs.append(batch.input_fields)
+        return self.weight * batch.input_fields.mean()
+
+    def on_train_epoch_end(self):
+        torch.save(torch.cat(self.inputs), self.out_dir / f"rank_{self.global_rank}.pt")
+
+    def configure_optimizers(self):
+        return torch.optim.SGD(self.parameters(), lr=0.1)
+
+
+def test_ddp_ranks_read_disjoint_windows(dataset_folder, tmp_path):
+    folder, fields = dataset_folder
+    datamodule = SpatioTemporalHFDataModule(
+        data_path=str(folder),
+        n_steps_input=N_STEPS_INPUT,
+        n_steps_output=N_STEPS_OUTPUT,
+        batch_size=BATCH_SIZE,
+        num_workers=0,
+    )
+    trainer = L.Trainer(
+        accelerator="cpu",
+        devices=2,
+        strategy="ddp_spawn",
+        max_epochs=1,
+        limit_val_batches=0,
+        logger=False,
+        enable_checkpointing=False,
+        enable_progress_bar=False,
+    )
+
+    trainer.fit(RecordWindows(tmp_path), datamodule=datamodule)
+
+    rank_inputs = [torch.load(tmp_path / f"rank_{rank}.pt") for rank in (0, 1)]
+    n_windows = ROWS_PER_SPLIT["train"] * WINDOWS_PER_ROW
+    assert [len(inputs) for inputs in rank_inputs] == [n_windows // 2] * 2
+    assert torch.equal(
+        torch.unique(torch.cat(rank_inputs).flatten(1), dim=0),
+        torch.unique(windows_of(fields["train"])[:, :N_STEPS_INPUT].flatten(1), dim=0),
+    )

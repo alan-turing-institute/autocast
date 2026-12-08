@@ -26,7 +26,11 @@ from autocast.models.encoder_processor_decoder_ensemble import (
 from autocast.models.processor import ProcessorModel
 from autocast.models.processor_ensemble import ProcessorModelEnsemble
 from autocast.scripts.data import batch_to_device, build_datamodule
-from autocast.types.batch import Batch, EncodedBatch
+from autocast.types.batch import (
+    AbstractBatch,
+    AbstractEncodedBatch,
+    Batch,
+)
 
 log = logging.getLogger(__name__)
 
@@ -285,7 +289,7 @@ def setup_datamodule(
 
     log.info("Inferred data shapes from %s split", split_name)
 
-    if isinstance(batch, Batch):
+    if isinstance(batch, AbstractBatch):
         train_inputs = batch.input_fields
         train_outputs = batch.output_fields
         n_constant_scalars = (
@@ -296,7 +300,7 @@ def setup_datamodule(
         n_constant_field_channels = (
             batch.constant_fields.shape[-1] if batch.constant_fields is not None else 0
         )
-    elif isinstance(batch, EncodedBatch):
+    elif isinstance(batch, AbstractEncodedBatch):
         train_inputs = batch.encoded_inputs
         train_outputs = batch.encoded_output_fields
         n_constant_scalars = None

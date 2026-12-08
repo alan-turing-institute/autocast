@@ -9,6 +9,7 @@ from autocast.scripts.workflow.commands import (
     benchmark_command,
     benchmark_manifest_command,
     cache_latents_command,
+    download_command,
     eval_command,
     infer_dataset_from_workdir,
     infer_resume_checkpoint,
@@ -167,6 +168,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_common_args(cache_parser)
 
+    # -- download ----------------------------------------------------------
+    download_parser = subparsers.add_parser(
+        "download",
+        description=(
+            "Download the Hugging Face configuration of the datamodule and write its "
+            "Arrow copy, so that later runs load it in seconds."
+        ),
+    )
+    download_parser.add_argument(
+        "--path",
+        help=(
+            "Folder for the parquet files of one configuration. Defaults to the "
+            "Hugging Face cache; with --path, later runs pass the printed "
+            "datamodule.data_path."
+        ),
+    )
+    download_parser.add_argument(
+        "--num-proc", type=int, help="Processes writing the Arrow copy."
+    )
+    download_parser.add_argument(
+        "--writer-batch-size",
+        type=int,
+        default=5,
+        help="Rows held in memory before they are written to the Arrow copy.",
+    )
+    _add_common_args(download_parser)
+
     # -- time-epochs -------------------------------------------------------
     time_parser = subparsers.add_parser(
         "time-epochs",
@@ -260,7 +288,7 @@ def _resolve_resume_from(
     return str(inferred_resume) if inferred_resume is not None else None
 
 
-def main() -> None:
+def main() -> None:  # noqa: PLR0911
     """Parse command-line args and execute the selected workflow command."""
     parser = build_parser()
     args, unknown = parser.parse_known_args()
@@ -368,6 +396,15 @@ def main() -> None:
             eval_overrides=[*args.eval_overrides],
             runtime_typechecking=args.runtime_typechecking,
             dry_run=args.dry_run,
+        )
+        return
+
+    if args.command == "download":
+        download_command(
+            overrides=combined_overrides,
+            path=args.path,
+            num_proc=args.num_proc,
+            writer_batch_size=args.writer_batch_size,
         )
         return
 
