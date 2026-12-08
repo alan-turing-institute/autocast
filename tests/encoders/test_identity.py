@@ -11,3 +11,4 @@ def test_identity():
     encoded_batch = encoder.encode_batch(batch)
     assert torch.allclose(encoded_batch.encoded_inputs, batch.input_fields)
     assert torch.allclose(encoded_batch.encoded_output_fields, batch.output_fields)
+    assert encoded_batch.global_cond is batch.constant_scalars

@@ -323,8 +323,6 @@ class EncodedBatch(AbstractEncodedBatch):
     encoded_output_fields: TensorBNC
 
 
-# TODO: a shared encode_with_cond API for the Cartesian and spherical encoders
-# could simplify the encoders generally (follow-up PR).
 @dataclass
 class EncodedSphericalBatch(AbstractEncodedBatch):
     """An encoded batch whose fields still lie on the grid named by ``grid_type``.
